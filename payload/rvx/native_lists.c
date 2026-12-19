@@ -814,14 +814,21 @@ int core_clone_list(struct core_screen *s, int split)
     uint8_t *scratch = osos_import_alloc(events + bytes);
     if (!scratch)
         return 0;
-    int built = s->built || write_rows(s, scratch);
-    if (!s->built && menu)
+    /* The first build writes the rows and the long-press menu. write_rows may
+     * set the row flags' bit, so whether this is the first is taken before. */
+    int fresh = !s->built;
+    int built = !fresh || write_rows(s, scratch);
+    if (fresh && menu)
         built = built && core_screen_menu_build(s, scratch, bytes);
     struct core_writer w = {scratch, 0};
     write_row_events(&w, s, count, pane, menu);
     core_screen_menu_events(&w, s);
     built = built && clone_layouts(s, split, scratch, w.at, scratch + events, bytes);
     osos_import_free(scratch);
+    /* A first build that failed leaves nothing marked: the next push retries
+     * it whole, rows and menu included. */
+    if (fresh && !built)
+        s->built = 0;
     return built;
 }
 

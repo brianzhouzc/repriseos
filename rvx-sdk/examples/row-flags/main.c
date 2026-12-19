@@ -140,11 +140,17 @@ static const struct rv_setting settings[] = {
     RV_SETTING_INT(CHOSEN, RV_TEXT(dynamic), 0, 0, DYNAMIC_ROWS),
 };
 
+/* A long-press menu on the lists with flags. */
+static const struct rv_context_row context[] = {
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(toggle), toggle)),
+};
+
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST("rows", RV_TEXT(row_flags), rows, .layout = RV_LAYOUT_FULL),
+    RV_SCREEN_LIST("rows", RV_TEXT(row_flags), rows, .layout = RV_LAYOUT_FULL,
+                   RV_SCREEN_CONTEXT(context)),
     RV_SCREEN_DYNAMIC_LIST("dynamic", RV_TEXT(dynamic), dynamic_count, dynamic_row,
                            .dynamic.select = chosen, .title_text = dynamic_title,
-                           .layout = RV_LAYOUT_FULL),
+                           .layout = RV_LAYOUT_FULL, RV_SCREEN_CONTEXT(context)),
     RV_SCREEN_DYNAMIC_LIST("info", RV_TEXT(info), info_count, info_row,
                            .dynamic.select = chosen, .layout = RV_LAYOUT_FULL),
 };
