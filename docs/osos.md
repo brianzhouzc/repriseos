@@ -34,6 +34,7 @@ message loop at `0x0815add8`. UI can execute before the startup task returns.
 | `0x080ccca4` | ATA status polling; returns 3 when BSY and DRQ are clear. Caller `0x080b9c1c` maps this to 59. |
 | `0x08058584` | Mounts resource volume 4 from firmware-directory entry `rsrc`. |
 | `0x0817ab74` / `0x0826a824` | Font lookup; Pixo table at `0x08a7a254`, fallback under volume 4 `Resources/Fonts`. |
+| `0x0812380c` / `0x08104818` / `0x081041a4` | A font draws only the glyphs its strikes hold; its constructor gets the strikes and `0x081041a4` builds one. `payload/fonts.c` builds a character a font lacks when its file has it. |
 
 Bootloader and OSOS ATA code have different initialization and wait behavior.
 Successful Rockbox reads alone do not validate the Apple storage handoff.

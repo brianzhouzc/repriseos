@@ -30,6 +30,7 @@ class PayloadTests(unittest.TestCase):
                 "rvx_push",
                 "menu_rows",
                 "rvx_rows",
+                "fonts",
             ):
                 with self.subTest(fixture=name):
                     executable = directory / name

@@ -72,6 +72,10 @@ The runtime also sizes Apple's block cache and read-ahead by disk type, shares
 identical artwork thumbnails and counts tracks in a word, so libraries past
 35,000 tracks with artwork, and past 65,535 at all, play ([memory](docs/memory.md)).
 
+Text draws whole when Apple's own strings lack its characters: a font builds a
+glyph its file has when the text asks for it, so device, file and extension
+names keep characters such as X, # and ß ([fonts](payload/fonts.c)).
+
 ## Build
 
 Requires Python 3.11+, Git, Make, Perl, a host C compiler, and Rockbox's
