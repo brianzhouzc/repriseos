@@ -509,6 +509,45 @@ uint32_t core_templates_copy(uint32_t stock_template, uint32_t second_template,
     return id;
 }
 
+static void put(uint8_t *at, uint32_t value)
+{
+    for (unsigned b = 0; b < 4; b++)
+        at[b] = (uint8_t)(value >> (8 * b));
+}
+
+uint32_t core_templates_renamed(uint32_t stock_template, uint32_t view,
+                                uint32_t renamed)
+{
+    static const uint8_t references[] = {
+        ViewDescriptor_left_reference_view, ViewDescriptor_top_reference_view,
+        ViewDescriptor_bottom_reference_view, ViewDescriptor_right_reference_view};
+    uint32_t bytes;
+    const void *views = stock(Resource_View, stock_template, &bytes);
+    uint32_t id = views ? core_resource_take(1) : 0;
+    uint8_t *copy = id ? osos_import_alloc(bytes) : NULL;
+    if (!copy)
+        return 0;
+    for (uint32_t i = 0; i < bytes; i++)
+        copy[i] = ((const uint8_t *)views)[i];
+    struct core_block block;
+    for (uint32_t i = 0; core_block_at(copy, i, &block); i++) {
+        uint8_t *data = (uint8_t *)block.data;
+        if (block.bytes < ViewDescriptor_id + 4)
+            continue;
+        if (core_word_at(data, ViewDescriptor_id) == view)
+            put(data + ViewDescriptor_id, renamed);
+        for (unsigned r = 0; r < sizeof references; r++)
+            if (core_word_at(data, references[r]) == view)
+                put(data + references[r], renamed);
+    }
+    set(Resource_View, id, copy, bytes);
+    osos_import_free(copy);
+    const void *tmlt = stock(Resource_TMLT, stock_template, &bytes);
+    if (tmlt)
+        set(Resource_TMLT, id, tmlt, bytes);
+    return construct(id, 0) ? id : 0;
+}
+
 uint32_t rvx_stock_view(uint32_t view)
 {
     uint32_t bytes;

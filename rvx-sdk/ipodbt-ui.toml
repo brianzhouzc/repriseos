@@ -1,0 +1,13 @@
+# The library ipodbt-ui: row flags for an extension's list screens, which the
+# iPodBT fork of the RepriseOS core answers itself (ipodbt-ui.h). A manifest
+# lists it under [libraries] optional. The extension then also runs on a core
+# without it, stock RepriseOS included: its import is NULL there and its rows
+# draw as ordinary rows. rv.mk reads this file for the listed id. The firmware
+# build turns the list into the table the runtime answers from
+# (patching/rvx_exports.py).
+id = "ipodbt-ui"
+name = "iPodBT rows"
+library = true
+exports = [
+    "ipodbt_ui_row_flags",
+]

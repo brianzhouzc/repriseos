@@ -1,0 +1,16 @@
+id = "row-flags"
+name = "Row Flags"
+description = "Shows grayed rows, two-row entries and compact rows with an arrow."
+version = "0.1.0"
+author = "iPodBT"
+license = "GPL-3.0-only"
+repository = "https://github.com/brianzhouzc/repriseos"
+api = "2.12"
+category = "other"
+
+[libraries]
+optional = ["ipodbt-ui"]
+
+[[module]]
+name = "main"
+trigger = "always"

@@ -28,6 +28,8 @@ class PayloadTests(unittest.TestCase):
                 "panic_backlight",
                 "rvx_crash",
                 "rvx_push",
+                "menu_rows",
+                "rvx_rows",
             ):
                 with self.subTest(fixture=name):
                     executable = directory / name
@@ -42,6 +44,8 @@ class PayloadTests(unittest.TestCase):
                             "-g",
                             "-I",
                             str(root / "payload"),
+                            "-I",
+                            str(Path(__file__).parent / "fixtures" / "include"),
                             str(Path(__file__).parent / "fixtures" / f"{name}.c"),
                             "-o",
                             str(executable),
