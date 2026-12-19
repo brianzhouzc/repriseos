@@ -418,9 +418,6 @@ int core_lists_styled(const struct core_screen *s)
 uint32_t core_lists_base_style(const struct screen *d, uint32_t i)
 {
     uint8_t kind = d->kind == RV_SCREEN_KIND_LIST ? d->list.rows[i].kind : 0;
-    if (d->kind == RV_SCREEN_KIND_DYNAMIC_LIST && d->dynamic.detail != RV_DETAIL_BESIDE)
-        return d->dynamic.detail == RV_DETAIL_BELOW ? MenuRowStyle_TwoLine
-                                                    : MenuRowStyle_TwoLineSubmenu;
     if (kind == RV_ROW_KIND_ACTION)
         return MenuRowStyle_Text;
     /* A value row, a dynamic list's row with the detail beside, or a row that
@@ -612,9 +609,12 @@ static int write_rows(struct core_screen *s, uint8_t *scratch)
     const struct screen *d = s->declaration;
     uint32_t rows = CORE_SCREEN_ROWS(s), count = indexed(s) ? 1 : d->list.count;
     /* Row flags need the private list for their row types; without it the
-     * list keeps its stock rows and only grays them. */
+     * list keeps its stock rows and only grays them. So does a dynamic list
+     * with its detail below: its 44-pixel rows cannot take the 24-pixel types
+     * 32 and 33. */
     int styled =
-        (d->kind == RV_SCREEN_KIND_LIST || d->kind == RV_SCREEN_KIND_DYNAMIC_LIST) &&
+        (d->kind == RV_SCREEN_KIND_LIST || (d->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
+                                            d->dynamic.detail == RV_DETAIL_BESIDE)) &&
         rvx_rows_of(s) && core_lists_private();
     if (styled)
         s->built |= CORE_BUILT_STYLED;

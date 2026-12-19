@@ -37,6 +37,7 @@ static const struct rv_row rows[] = {
     RV_ROW_INFO(RV_TEXT(warning), NULL),
     RV_ROW_ACTION(RV_TEXT(toggle), toggle),
     RV_ROW_PUSH(RV_TEXT(dynamic), "dynamic"),
+    RV_ROW_PUSH(RV_TEXT(below), "below"),
     RV_ROW_PUSH(RV_TEXT(info), "info"),
 };
 
@@ -151,6 +152,9 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST("dynamic", RV_TEXT(dynamic), dynamic_count, dynamic_row,
                            .dynamic.select = chosen, .title_text = dynamic_title,
                            .layout = RV_LAYOUT_FULL, RV_SCREEN_CONTEXT(context)),
+    /* The detail below: 44-pixel rows, where only GRAYED applies. */
+    RV_SCREEN_DYNAMIC_LIST("below", RV_TEXT(below), dynamic_count, dynamic_row,
+                           .dynamic.detail = RV_DETAIL_BELOW, .layout = RV_LAYOUT_FULL),
     RV_SCREEN_DYNAMIC_LIST("info", RV_TEXT(info), info_count, info_row,
                            .dynamic.select = chosen, .layout = RV_LAYOUT_FULL),
 };
@@ -172,6 +176,7 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "rows", list_flags);
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "dynamic", dynamic_flags);
+    RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "below", dynamic_flags);
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "info", all_grayed);
     return &extension;
 }

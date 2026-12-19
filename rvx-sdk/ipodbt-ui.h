@@ -25,8 +25,7 @@ enum {
     IPODBT_ROW_SUBTITLE = 2,
     /* A 24-pixel row with its value beside the label and Apple's submenu
      * arrow, which the iPod shows on the highlighted row. For a row with a
-     * value: a setting or info row of a list, a dynamic list's row with its
-     * detail beside. */
+     * value: a setting or info row of a list, a dynamic list's row. */
     IPODBT_ROW_SUBMENU = 4,
 };
 
@@ -41,7 +40,9 @@ enum {
  *
  * GRAYED changes at each refresh. SUBTITLE and SUBMENU choose a row's type:
  * a dynamic list's rows take theirs at each refresh, a list's declared rows
- * when the list is first built, and keep it until the iPod restarts.
+ * when the list is first built, and keep it until the iPod restarts. A
+ * dynamic list whose detail is not beside the label has 44-pixel rows: there
+ * only GRAYED applies, and its rows keep their type.
  *
  * `flags` must be code of a loaded module; it is dropped when that module
  * unloads. RV_OK; RV_NOT_FOUND to stop a screen without a callback;
