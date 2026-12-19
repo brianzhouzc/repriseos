@@ -3,6 +3,8 @@
  * Based on RepriseOS UI resources by lgreitis.
  */
 #include "native_ui.h"
+#include "rows.h"
+#include "../../rvx-sdk/ipodbt-ui.h"
 
 static const void *stock(uint32_t type, uint32_t id, uint32_t *bytes)
 {
@@ -81,6 +83,96 @@ void core_panes_store(uint32_t id, const void *data, uint32_t bytes,
     native_set(Resource_VLyt, id, data, bytes);
     if (events) /* the layout's event tables are loaded by this id too */
         native_set(Resource_TEVT, id, events, events_bytes);
+}
+
+/* EEEE: the row types Apple builds row templates of for the lists whose list
+ * view has the id it is stored under, one word per block; without one, the
+ * default types. */
+#define RESOURCE_ROW_TYPES 0x45454545u
+
+/* Built on first use, by a list with row flags; never for other lists. */
+static struct core_private_list private_list;
+
+const struct core_private_list *core_lists_private(void)
+{
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        /* The stock default types 2..24, then the two of the row flags. */
+        uint32_t view = core_resource_take(1), types[25], n = 0;
+        for (uint32_t t = 2; t <= 24; t++)
+            types[n++] = t;
+        types[n++] = 32;
+        types[n++] = 33;
+        uint8_t eeee[4 + 25 * 12];
+        struct core_writer w = {eeee, 0};
+        core_write_word(&w, n);
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t begin = core_write_block_begin(&w, RESOURCE_ROW_TYPES);
+            core_write_word(&w, types[i]);
+            core_write_block_end(&w, begin);
+        }
+        if (view && w.at <= sizeof eeee) {
+            native_set(RESOURCE_ROW_TYPES, view, eeee, w.at);
+            private_list.template = core_templates_renamed(RES_SettingsList_Template,
+                                                           RES_SettingsList_View, view);
+            private_list.view = view;
+        }
+    }
+    return private_list.template ? &private_list : NULL;
+}
+
+uint32_t core_lists_private_layout(uint32_t vlyt)
+{
+    uint32_t bytes, events_bytes;
+    const void *stock_vlyt = stock(Resource_VLyt, vlyt, &bytes);
+    if (!core_lists_private() || !stock_vlyt)
+        return 0;
+    struct core_block view;
+    int names_list = 0;
+    for (uint32_t i = 0; core_block_at(stock_vlyt, i, &view); i++)
+        names_list |= view.kind == RES_SettingsList_View;
+    if (!names_list)
+        return vlyt;
+    unsigned slot = 0;
+    for (; slot < sizeof private_list.layouts / sizeof private_list.layouts[0];
+         slot++) {
+        if (private_list.layouts[slot].stock == vlyt)
+            return private_list.layouts[slot].copy;
+        if (!private_list.layouts[slot].stock)
+            break;
+    }
+    uint32_t id = slot < sizeof private_list.layouts / sizeof private_list.layouts[0]
+                      ? core_resource_take(1)
+                      : 0;
+    struct core_writer w = {NULL, 0};
+    core_write_word(&w, core_blocks_count(stock_vlyt));
+    for (uint32_t i = 0; core_block_at(stock_vlyt, i, &view); i++) {
+        uint32_t begin = core_write_block_begin(&w, view.kind);
+        core_write_bytes(&w, view.data, view.bytes);
+        core_write_block_end(&w, begin);
+    }
+    uint8_t *copy = id ? osos_import_alloc(w.at) : NULL;
+    if (!copy)
+        return 0;
+    /* The same views and options; the list view's block keyed by the copy. */
+    w = (struct core_writer){copy, 0};
+    core_write_word(&w, core_blocks_count(stock_vlyt));
+    for (uint32_t i = 0; core_block_at(stock_vlyt, i, &view); i++) {
+        uint32_t begin = core_write_block_begin(
+            &w, view.kind == RES_SettingsList_View ? private_list.view : view.kind);
+        core_write_bytes(&w, view.data, view.bytes);
+        core_write_block_end(&w, begin);
+    }
+    native_set(Resource_VLyt, id, copy, w.at);
+    osos_import_free(copy);
+    /* Loading a layout's events reads the TEVT under its VLyt's id. */
+    const void *events = stock(Resource_TEVT, vlyt, &events_bytes);
+    if (events)
+        native_set(Resource_TEVT, id, events, events_bytes);
+    private_list.layouts[slot].stock = vlyt;
+    private_list.layouts[slot].copy = id;
+    return id;
 }
 
 static const uint8_t *stock_row(uint32_t table, uint32_t id)
@@ -281,7 +373,10 @@ static int clone_split(struct core_screen *s, uint32_t screen, uint32_t *next,
     for (uint32_t i = 0; i < 4; i++)
         core_set_source(caption + i, caption + i, SourceDestination_Title);
     core_panes_store(pane_id, scratch, w.at, stock_pane);
-    uint32_t vslt[5] = {1, 8, ViewBinding_ItemTable, RES_SettingsList_View, s->id + 3};
+    const struct core_private_list *list =
+        core_lists_styled(s) ? core_lists_private() : NULL;
+    uint32_t vslt[5] = {1, 8, ViewBinding_ItemTable,
+                        list ? list->view : RES_SettingsList_View, s->id + 3};
     native_set(Resource_VSlt, screen, vslt, sizeof vslt);
     struct layout_clone c = {RES_Settings_MainMenu_Layout,
                              screen + 1,
@@ -291,7 +386,8 @@ static int clone_split(struct core_screen *s, uint32_t screen, uint32_t *next,
                              RES_SettingsPreview_Template,
                              template,
                              NULL,
-                             pane_id};
+                             pane_id,
+                             list};
     return core_clone_layout(&c, next, scratch, bytes);
 }
 
@@ -314,6 +410,27 @@ uint32_t core_lists_stock_count(const struct screen *d)
     return n;
 }
 
+int core_lists_styled(const struct core_screen *s)
+{
+    return (s->built & CORE_BUILT_STYLED) != 0;
+}
+
+uint32_t core_lists_base_style(const struct screen *d, uint32_t i)
+{
+    uint8_t kind = d->kind == RV_SCREEN_KIND_LIST ? d->list.rows[i].kind : 0;
+    if (d->kind == RV_SCREEN_KIND_DYNAMIC_LIST && d->dynamic.detail != RV_DETAIL_BESIDE)
+        return d->dynamic.detail == RV_DETAIL_BELOW ? MenuRowStyle_TwoLine
+                                                    : MenuRowStyle_TwoLineSubmenu;
+    if (kind == RV_ROW_KIND_ACTION)
+        return MenuRowStyle_Text;
+    /* A value row, a dynamic list's row with the detail beside, or a row that
+     * opens a screen: the style of the stock row it is a copy of. */
+    const uint8_t *row =
+        core_lists_prototype(d->kind == RV_SCREEN_KIND_DYNAMIC_LIST ||
+                             kind == RV_ROW_KIND_SETTING || kind == RV_ROW_KIND_INFO);
+    return row ? core_word_at(row, MenuRow_style) : MenuRowStyle_Text;
+}
+
 /* The ITEM table row of declared row `i` of a list, with its id in *item;
  * NULL before the list is built. */
 static uint8_t *table_row(const struct core_screen *s, const struct screen *d,
@@ -334,6 +451,19 @@ int core_lists_row_shown(const struct core_screen *s, const struct screen *d,
     if (row)
         return row[MenuRow_visible] != 0;
     return !stock_at(d, i) || rvx_stock_shown(item);
+}
+
+uint32_t core_lists_row_type(const struct core_screen *s, const struct screen *d,
+                             uint32_t i)
+{
+    uint32_t item;
+    const uint8_t *row = table_row(s, d, i, &item);
+    return row ? core_word_at(row, MenuRow_style) : 0;
+}
+
+int core_lists_row_styled(const struct core_screen *s, const struct screen *d)
+{
+    return core_lists_styled(s) && d->kind == RV_SCREEN_KIND_DYNAMIC_LIST;
 }
 
 uint32_t core_lists_hidden(const struct core_screen *s, const struct screen *d)
@@ -416,7 +546,8 @@ static int clone_other(struct core_screen *s, uint8_t *scratch, uint32_t bytes)
                              stock_pane,
                              other + 1,
                              NULL,
-                             0};
+                             0,
+                             core_lists_styled(s) ? core_lists_private() : NULL};
     if (!stock_pane)
         return 0;
     core_panes_store(other + 1, scratch, w.at, stock_pane);
@@ -480,6 +611,13 @@ static int write_rows(struct core_screen *s, uint8_t *scratch)
 {
     const struct screen *d = s->declaration;
     uint32_t rows = CORE_SCREEN_ROWS(s), count = indexed(s) ? 1 : d->list.count;
+    /* Row flags need the private list for their row types; without it the
+     * list keeps its stock rows and only grays them. */
+    int styled =
+        (d->kind == RV_SCREEN_KIND_LIST || d->kind == RV_SCREEN_KIND_DYNAMIC_LIST) &&
+        rvx_rows_of(s) && core_lists_private();
+    if (styled)
+        s->built |= CORE_BUILT_STYLED;
     core_set_source(s->id + 2, s->id + 2, 1);
     struct core_writer w = {scratch, 0};
     core_write_word(&w, count);
@@ -497,12 +635,24 @@ static int write_rows(struct core_screen *s, uint8_t *scratch)
         int action = d->kind == RV_SCREEN_KIND_LIST &&
                      d->list.rows[i].kind == RV_ROW_KIND_ACTION;
         int checked = d->kind == RV_SCREEN_KIND_MULTI_CHOICE;
+        /* Row flags (rows.c) pick types 32 and 33 (menu_rows.c): a list's rows
+         * take theirs now, a dynamic list's row lets the model answer the
+         * style of each of its rows. */
+        uint32_t flags = styled && d->kind == RV_SCREEN_KIND_LIST && !stock_at(d, i)
+                             ? rvx_rows_ask(s, i)
+                             : 0;
+        uint32_t own = flags & IPODBT_ROW_SUBTITLE  ? 33
+                       : flags & IPODBT_ROW_SUBMENU ? 32
+                       : styled && d->kind == RV_SCREEN_KIND_DYNAMIC_LIST
+                           ? MenuRowStyle_ModelLayout
+                           : 0;
         uint32_t words[6] = {MenuRow_id,
                              item,
                              MenuRow_title,
                              source,
                              MenuRow_style,
                              checked  ? MenuRowStyle_CheckIndented
+                             : own    ? own
                              : action ? MenuRowStyle_Text
                              : detail == RV_DETAIL_BELOW_SUBMENU
                                  ? MenuRowStyle_ModelLayout
@@ -514,9 +664,9 @@ static int write_rows(struct core_screen *s, uint8_t *scratch)
          * that row is claimed and hidden. */
         int stock_row = stock_at(d, i);
         core_write_copy(&w, row, ROW_BYTES, words,
-                        stock_row                                         ? 0
-                        : checked || action || detail != RV_DETAIL_BESIDE ? 3
-                                                                          : 2);
+                        stock_row                                                ? 0
+                        : checked || own || action || detail != RV_DETAIL_BESIDE ? 3
+                                                                                 : 2);
         if (!stock_row)
             scratch[at + MenuRow_title_from_model] = 1;
         scratch[at + MenuRow_visible] =
@@ -575,6 +725,8 @@ static int clone_layouts(struct core_screen *s, int split, const void *events,
     uint32_t screen = core_lists_screen_id(s, split),
              next = split ? screen + 2 : s->id + 4;
     uint32_t last = split ? CORE_LIST_PANE_CAPTION(screen) : CORE_SCREEN_ROWS(s);
+    const struct core_private_list *list =
+        core_lists_styled(s) ? core_lists_private() : NULL;
     struct layout_clone c = {RES_Notes_List_Screen_Alt_Default,
                              screen + 1,
                              RES_StatusBarWhite_Text,
@@ -583,7 +735,8 @@ static int clone_layouts(struct core_screen *s, int split, const void *events,
                              0,
                              0,
                              NULL,
-                             0};
+                             0,
+                             list};
     if (!(split ? clone_split(s, screen, &next, scratch, scratch_bytes)
                 : core_clone_layout(&c, &next, scratch, scratch_bytes)) ||
         next > last)
@@ -610,7 +763,8 @@ static int clone_layouts(struct core_screen *s, int split, const void *events,
         uint32_t id = stock_clone(s, d, i),
                  stock_id = stock_layout(d->list.rows[i].stock);
         struct layout_clone row = {
-            stock_id, id, RES_StatusBarWhite_Text, s->id + 2, s->id + 3, 0, 0, NULL, 0};
+            stock_id, id,  RES_StatusBarWhite_Text, s->id + 2, s->id + 3, 0, 0, NULL,
+            0,        list};
         next = id + 1;
         if (!stock_id || !core_clone_layout(&row, &next, scratch, scratch_bytes) ||
             next > id + CORE_LIST_STOCK_IDS)
@@ -680,15 +834,17 @@ static const void *list_frame(const void *instances)
 {
     struct core_block instance, view;
     for (uint32_t i = 0; core_block_at(instances, i, &instance); i++) {
-        if (core_word_at(instance.data, SsinInstance_template) !=
-            RES_SettingsList_Template)
+        uint32_t template = core_word_at(instance.data, SsinInstance_template);
+        if (template != RES_SettingsList_Template &&
+            (!private_list.template || template != private_list.template))
             continue;
         uint32_t bytes;
         const void *layout = resource(
             Resource_VLyt, core_word_at(instance.data, SsinInstance_layout_events_id),
             &bytes);
         for (uint32_t v = 0; layout && core_block_at(layout, v, &view); v++)
-            if (view.kind == RES_SettingsList_View)
+            if (view.kind == RES_SettingsList_View ||
+                (private_list.template && view.kind == private_list.view))
                 return view.data;
     }
     return NULL;
@@ -804,7 +960,8 @@ int core_screen_menu_build(const struct core_screen *s, uint8_t *scratch,
                                  0,
                                  0,
                                  NULL,
-                                 0};
+                                 0,
+                                 NULL};
     if (!core_clone_layout(&clone, &next, scratch, bytes) || next > screen + 4)
         return 0;
     uint32_t event_bytes, none = 0;

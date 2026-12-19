@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* What the iPodBT fork of the RepriseOS core exports as the library
- * `ipodbt-ui` (ipodbt-ui.toml): grayed rows on an extension's list and dynamic
- * list screens. List it under `[libraries] optional`. The extension then also
- * runs on other cores, where the function is NULL: call it through
- * RV_OPTIONAL or test it first. Guard every action in C as well, since a row
- * is not grayed there. */
+ * `ipodbt-ui` (ipodbt-ui.toml): grayed rows, two-row entries and compact
+ * value-and-chevron rows on an extension's list and dynamic list screens. List
+ * it under `[libraries] optional`. The extension then also runs on other
+ * cores, where the function is NULL: call it through RV_OPTIONAL or test it
+ * first. Guard every action in C as well, since a row is not grayed there. */
 
 #ifndef IPODBT_UI_H
 #define IPODBT_UI_H
@@ -17,6 +17,17 @@ enum {
      * Select on it does nothing. A list with nothing else keeps an internal
      * cursor with no highlight and no click. */
     IPODBT_ROW_GRAYED = 1,
+    /* The second line of the row shown above it, in Apple's smaller font. The
+     * two stay 24-pixel rows under one highlight, and moving onto the first
+     * scrolls both into view. The subtitle takes no focus and does nothing on
+     * Select. Ignored on the first row, under a subtitle, and under a hosted
+     * or stock Settings row; clear it when the row above is hidden. */
+    IPODBT_ROW_SUBTITLE = 2,
+    /* A 24-pixel row with its value beside the label and Apple's submenu
+     * arrow, which the iPod shows on the highlighted row. For a row with a
+     * value: a setting or info row of a list, a dynamic list's row with its
+     * detail beside. */
+    IPODBT_ROW_SUBMENU = 4,
 };
 
 /* Flags the rows of the extension's list or dynamic list screen `screen` (its
@@ -27,6 +38,10 @@ enum {
  * draws. `row` is the declared row's index in a list (ctx->row is the same),
  * the row's index in a dynamic list. A hosted row or a stock Settings row is
  * never asked, and a screen with more than 128 visible rows has no flags.
+ *
+ * GRAYED changes at each refresh. SUBTITLE and SUBMENU choose a row's type:
+ * a dynamic list's rows take theirs at each refresh, a list's declared rows
+ * when the list is first built, and keep it until the iPod restarts.
  *
  * `flags` must be code of a loaded module; it is dropped when that module
  * unloads. RV_OK; RV_NOT_FOUND to stop a screen without a callback;

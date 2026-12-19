@@ -365,7 +365,8 @@ static struct pane_layout *build(const struct menu *m, uint32_t kind, void *cont
     }
     uint32_t next = id + 1;
     struct core_writer w = {scratch, 0};
-    struct layout_clone c = {m->stock, id, 0, 0, 0, m->template, m->template, NULL, 0};
+    struct layout_clone c = {m->stock,    id,          0,    0, 0,
+                             m->template, m->template, NULL, 0, NULL};
     c.title_view = RES_StatusBarWhite_Text;
     c.title = title;
     if (kinds[kind].layout) {

@@ -337,8 +337,10 @@ int rvx_native_property(u32 type, u32 id, uintptr_t *out)
         static const u32 submenu[] = {MenuRowStyle_TwoLineSubmenu, 0};
         if (type == Property_Count)
             *out = rvx_row_count(f);
-        else if (type == Property_LayoutSet && d->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
-                 d->dynamic.detail == RV_DETAIL_BELOW_SUBMENU)
+        else if (type == Property_LayoutSet && rvx_rows_layout(f, 0, type, out)) {
+            /* the row flags' types beside the row's own (rows.c) */
+        } else if (type == Property_LayoutSet && d->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
+                   d->dynamic.detail == RV_DETAIL_BELOW_SUBMENU)
             *out = (uintptr_t)submenu;
         else
             return 0;
@@ -415,6 +417,8 @@ int cfw_rvx_indexed_property(u32 type, u32 id, u32 index, uintptr_t *out)
                                 : choice_text(f, choice, 0);
         const char *value = title ? label : detail;
         *out = (uintptr_t)(value ? value : "");
+    } else if (title && type == Property_Layout && rvx_rows_layout(f, index, type, out)) {
+        /* answered by the row flags */
     } else if (title && type == Property_Layout &&
                d->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
                d->dynamic.detail == RV_DETAIL_BELOW_SUBMENU)
@@ -590,8 +594,8 @@ PATCH_ARM int rvx_native_action(void *controller, const char *name, u32 argument
                     : osos_selection_index(osos_ui_selection());
         if (i >= (d->kind == RV_SCREEN_KIND_LIST ? d->list.count : rvx_row_count(f)))
             return 1;
-        /* A grayed row (rows.c) does nothing: a page with nothing else
-         * keeps its cursor on one. */
+        /* A grayed row or a subtitle (rows.c) does nothing: a page with
+         * nothing else keeps its cursor on one. */
         if (rvx_rows_inert(f, osos_selection_index(osos_ui_selection())))
             return 1;
         /* A list keeps the highlighted position: guests may sit before row i. */

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Grayed rows on Apple's lists (payload/menu_rows.c): the wheel, Select,
- * drawing, the model's colour and arrow answers and damage, against a host
- * model of MenuView and MenuList. Ported from iPodBT's custom firmware
- * regressions (cfw/tests/test_ui_native.c). */
+/* Row flags on Apple's lists (payload/menu_rows.c): the wheel, Select, drawing,
+ * the model's colour and arrow answers, damage, two-row entries and the
+ * private row types, against a host model of MenuView and MenuList. Ported
+ * from iPodBT's custom firmware regressions (cfw/tests/test_ui_native.c). */
 #include <assert.h>
 #include <limits.h>
 #include <stddef.h>
@@ -26,6 +26,7 @@ struct list {
     int *row;
 };
 
+_Static_assert(offsetof(struct list, flags) == OSOS_VIEW_FLAGS, "drawing flags");
 _Static_assert(offsetof(struct list, first) == OSOS_MENU_VIEW_FIRST, "first row");
 _Static_assert(offsetof(struct list, count) == OSOS_MENU_VIEW_COUNT, "row count");
 
@@ -53,9 +54,8 @@ uint32_t rows_model_table(void *model)
 }
 
 static unsigned select_calls, show_calls, move_calls, group_moves, clicks;
-static unsigned draw_calls, invalidations, damage_all;
-static int last_delta, drawn_selected;
-static uint32_t drawn_color;
+static unsigned draw_calls, invalidations, damage_all, scrolls;
+static int last_delta, drawn_selected, scrolled_to;
 
 int rows_selection(void *view)
 {
@@ -126,6 +126,58 @@ static int wheel(void *view, int delta, int accelerated)
     return moved;
 }
 
+void rows_keep_pair_visible(void *view, int index)
+{
+    assert(view);
+    ++scrolls;
+    scrolled_to = index;
+}
+
+/* Two-row entries: the row being drawn, its paint root and the background. */
+static int pair_root[0x90 / 4];
+static const uint32_t small_font[] = {0x1234, 11, 0xff808080, 0};
+static unsigned gradients, backgrounds, row_updates;
+static int gradient_half;
+static uint32_t drawn_color;
+
+const uint32_t *rows_small_font(void)
+{
+    return small_font;
+}
+
+void *rows_paint_root(void *view, int alternate)
+{
+    assert(view);
+    (void)alternate;
+    return pair_root;
+}
+
+void *rows_parent(void *view)
+{
+    (void)view;
+    return NULL;
+}
+
+void rows_update_row(void *view, int alternate)
+{
+    assert(view);
+    (void)alternate;
+    ++row_updates;
+}
+
+void rows_pair_gradient(void *view, int half)
+{
+    assert(view == pair_root);
+    ++gradients;
+    gradient_half = half;
+}
+
+void rows_original_view_draw(void *view, void *argument, const int32_t *clip)
+{
+    assert(view && argument == (void *)21 && clip == (const int32_t *)22);
+    ++backgrounds;
+}
+
 static uint32_t queried_kind;
 
 int rows_original_query(void *model, uint32_t kind, uint32_t property, int index,
@@ -140,7 +192,8 @@ int rows_original_query(void *model, uint32_t kind, uint32_t property, int index
     return 1;
 }
 
-/* Apple's row draw paints its title with the colour the model answers. */
+/* Apple's row draw paints the row's background, then its title with the
+ * colour the model answers. */
 void rows_original_draw(void *view, uint32_t argument, void *clip, uint32_t row,
                         void *rect, int selected, int alternate)
 {
@@ -148,6 +201,7 @@ void rows_original_draw(void *view, uint32_t argument, void *clip, uint32_t row,
            alternate == 15);
     ++draw_calls;
     drawn_selected = selected;
+    cfw_menu_rows_view_draw(pair_root, (void *)21, (const int32_t *)22);
     uintptr_t color = 0;
     drawn_color = cfw_menu_rows_query(view, KIND_COLOR, 0x801d, (int)row, &color) &&
                           color != 0x12345678
@@ -160,13 +214,66 @@ static void draw(struct list *l, int row, int selected)
     cfw_menu_rows_draw(l, 12, (void *)13, (uint32_t)row, (void *)14, selected, 15);
 }
 
+/* The registry MenuList fills, and the type-12 constructor. */
+static uint32_t stock_submenu[0x184 / 4], stock_compact[0x184 / 4];
+static void *provider_slots[34];
+static unsigned constructions;
+
+void **rows_provider_slots(void)
+{
+    return provider_slots;
+}
+
+void *rows_original_provider(void *storage, int arrow, int width)
+{
+    uint32_t *p = storage;
+    ++constructions;
+    assert(width == 0 && (arrow == 0 || arrow == 1));
+    p[0] = 0x089a0340;
+    p[1] = (uint32_t)arrow;
+    p[2] = 24;
+    ((uint8_t *)p)[0xb4] = 12;
+    p[0xb8 / 4] = 0x800b;
+    p[0x178 / 4] = p[0x17c / 4] = 0; /* its own empty source cache */
+    return storage;
+}
+
 static void set_flags(const uint8_t *flags, unsigned count)
 {
     memset(row_flags, 0, sizeof row_flags);
     memcpy(row_flags, flags, count);
 }
 
-enum { G = CFW_ROW_GRAYED };
+enum { G = CFW_ROW_GRAYED, S = CFW_ROW_SUBTITLE, M = CFW_ROW_SUBMENU };
+
+static void test_providers(void)
+{
+    provider_slots[5] = stock_submenu;
+    for (unsigned i = 0x90 / 4; i < 0xa8 / 4; ++i)
+        stock_submenu[i] = 0x12340000 + i;
+    stock_submenu[0x178 / 4] = 123;
+    stock_submenu[0x17c / 4] = 456;
+    assert(cfw_menu_rows_provider(stock_compact, 0, 0) == stock_compact);
+    const uint32_t *compact = provider_slots[32], *subtitle = provider_slots[33];
+    assert(constructions == 3 && compact && subtitle && compact != subtitle);
+    assert(compact != stock_compact && compact != stock_submenu);
+    /* Type 32: type 12 built with its arrow, type 5's glyphs, 24 pixels. */
+    assert(compact[1] == 1 && compact[2] == 24 &&
+           ((const uint8_t *)compact)[0xb4] == 32);
+    assert(compact[0xb8 / 4] == TYPE_COMPACT && !compact[0x178 / 4] &&
+           !compact[0x17c / 4]);
+    assert(compact[0xb8 / 4] < 0x8000 || compact[0xb8 / 4] > 0x8029);
+    for (unsigned i = 0x90 / 4; i < 0xa8 / 4; ++i)
+        assert(compact[i] == stock_submenu[i]);
+    /* Type 33: no arrow, the smaller font, its own cache. */
+    assert(subtitle[1] == 0 && subtitle[2] == 24 &&
+           ((const uint8_t *)subtitle)[0xb4] == 33);
+    assert(subtitle[0xb8 / 4] == TYPE_SUBTITLE && !subtitle[0x178 / 4]);
+    assert(subtitle[0x20 / 4] == (uint32_t)(uintptr_t)small_font);
+    /* Apple's providers stay as they were. */
+    assert(stock_compact[1] == 0 && ((const uint8_t *)stock_compact)[0xb4] == 12);
+    assert(provider_slots[5] == stock_submenu && stock_submenu[0x178 / 4] == 123);
+}
 
 static void test_select_and_draw(void)
 {
@@ -192,13 +299,19 @@ static void test_select_and_draw(void)
     set_flags((const uint8_t[]){0, G}, 2);
     draw(&l, 0, 1);
     assert(drawn_selected && !drawn_color); /* Apple's colour */
+    /* A subtitle is never focused either. */
+    set_flags((const uint8_t[]){0, S, 0}, 3);
+    l.count = 3;
+    l.selected = 0;
+    cfw_menu_rows_select(&l, 1, 7);
+    assert(l.selected == 2);
 }
 
 static void test_query(void)
 {
     struct list l = {.count = 3, .table = OWNED};
     uintptr_t out = 0;
-    set_flags((const uint8_t[]){G, 0, G}, 3);
+    set_flags((const uint8_t[]){G, 0, G | M}, 3);
     assert(cfw_menu_rows_query(&l, KIND_COLOR, 0x801d, 0, &out) == 1);
     assert(*(const uint32_t *)out == 0xff808080); /* gray, opaque */
     assert(cfw_menu_rows_query(&l, KIND_COLOR, 0x801d, 1, &out) == 1 &&
@@ -211,7 +324,7 @@ static void test_query(void)
         assert(cfw_menu_rows_query(&l, KIND_STRING, slot, 1, &out) == 1 &&
                out == 0x12345678);
     }
-    row_flags[2] = 0; /* the arrow is back once the row is not grayed */
+    row_flags[2] = M; /* the arrow is back once the row is not grayed */
     assert(cfw_menu_rows_query(&l, KIND_STRING, DISCLOSURE_NORMAL, 2, &out) == 1 &&
            out == 0x12345678);
     /* Other strings and kinds are Apple's; so is a row that does not exist. */
@@ -278,6 +391,69 @@ static void test_wheel(void)
     assert(wheel(&v, -1, 1) && v.selected == 2);
 }
 
+static void test_pairs(void)
+{
+    int frame[0x90 / 4] = {0};
+    frame[OSOS_VIEW_BOTTOM / 4] = 24;
+    /* A pair at the top: Search Again over its status, then devices. */
+    struct list v = {.count = 5, .table = OWNED, .row = frame, .flags = 0x801};
+    set_flags((const uint8_t[]){0, S, 0, 0, 0}, 5);
+    pair_root[OSOS_VIEW_BOTTOM / 4] = 24;
+    pair_root[OSOS_VIEW_RIGHT / 4] = 160; /* a narrow split-screen list too */
+    unsigned dirty = invalidations, before = clicks, painted = backgrounds;
+    cfw_menu_rows_invalidate(&v, 0);
+    assert(invalidations == dirty + 2); /* both halves lose or gain the highlight */
+    cfw_menu_rows_invalidate(&v, 1);
+    assert(invalidations == dirty + 4);
+    draw(&v, 0, 1);
+    assert(drawn_selected && gradients == 1 && gradient_half == 0);
+    draw(&v, 1, 0);
+    assert(drawn_selected && gradients == 2 && gradient_half == 1 && row_updates == 1);
+    /* The subtitle is white under the highlight, in the smaller font's copy. */
+    assert(drawn_color == 0xffffffff && pair_font[2] == 0xffffffff);
+    assert(*pair_font_slot == (uint32_t)(uintptr_t)small_font); /* restored */
+    assert(pair_root[OSOS_VIEW_BOTTOM / 4] == 24);              /* never resized */
+    assert(wheel(&v, 1, 0) && v.selected == 2 && clicks == before + 1);
+    draw(&v, 1, 0);
+    assert(!drawn_selected && drawn_color == 0xff808080 && gradients == 2);
+    assert(backgrounds == painted + 1); /* unhighlighted: Apple's background */
+    assert(wheel(&v, -1, 1) && v.selected == 0 && clicks == before + 2);
+    assert(scrolls == 1 && scrolled_to == 0); /* the whole pair scrolls into view */
+    /* A grayed first row: the pair stays, without a highlight. */
+    row_flags[0] = G;
+    draw(&v, 0, 1);
+    assert(!drawn_selected && gradients == 2);
+    draw(&v, 1, 0);
+    assert(!drawn_selected && gradients == 2);
+    /* Drawing scope cannot leak out of a draw. */
+    cfw_menu_rows_view_draw(pair_root, (void *)21, (const int32_t *)22);
+    assert(pair_paint.root == NULL && backgrounds == painted + 4);
+    /* A pair at the bottom of a list that scrolls: Cancel, devices, then
+     * Confirm over its warning, the last two rows. */
+    struct list b = {.count = 12, .table = OWNED, .row = frame, .flags = 0x801};
+    memset(row_flags, 0, sizeof row_flags);
+    row_flags[3] = G;
+    row_flags[11] = S;
+    b.selected = 9;
+    unsigned shown = scrolls, gradient_count = gradients;
+    dirty = invalidations;
+    cfw_menu_rows_invalidate(&b, 10);
+    cfw_menu_rows_invalidate(&b, 11);
+    assert(invalidations == dirty + 4);
+    assert(wheel(&b, 1, 0) && b.selected == 10 && scrolls == shown + 1 &&
+           scrolled_to == 10);
+    assert(!wheel(&b, 1, 0) && b.selected == 10); /* the subtitle is no stop */
+    draw(&b, 10, 1);
+    assert(drawn_selected && gradient_half == 0);
+    draw(&b, 11, 0);
+    assert(drawn_selected && gradient_half == 1 && gradients == gradient_count + 2);
+    assert(wheel(&b, -1, 0) && b.selected == 9);
+    draw(&b, 11, 0);
+    assert(!drawn_selected);
+    /* Accelerated movement lands on the pair the same way. */
+    assert(wheel(&b, 5, 1) && b.selected == 10 && scrolled_to == 10);
+}
+
 static void test_damage(void)
 {
     int frame[0x90 / 4] = {0};
@@ -314,7 +490,7 @@ static void test_passthrough(void)
         struct list v = {.count = 3, .table = down ? OWNED : FOREIGN, .row = frame};
         uintptr_t out = 0;
         runtime_down = down;
-        set_flags((const uint8_t[]){G, G, G}, 3);
+        set_flags((const uint8_t[]){G, S, G}, 3);
         unsigned moves = move_calls, groups = group_moves, shown = show_calls;
         assert(cfw_menu_rows_move(&v, -3) == 31 && move_calls == moves + 1 &&
                last_delta == -3);
@@ -343,9 +519,11 @@ static void test_passthrough(void)
 
 int main(void)
 {
+    test_providers();
     test_select_and_draw();
     test_query();
     test_wheel();
+    test_pairs();
     test_damage();
     test_passthrough();
     return 0;

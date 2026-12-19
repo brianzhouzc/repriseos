@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Row flags of the iPodBT fork's library ipodbt-ui (ipodbt-ui.h), for the
- * emulator and the iPod: grayed rows on a list and a dynamic list, and a page
- * with nothing to select. On a core without the library every row is an
- * ordinary row. A dynamic list's title names the last row Select reached. */
+ * emulator and the iPod: grayed rows, two-row entries and compact rows with a
+ * value and an arrow, on a list and a dynamic list, and a page with nothing to
+ * select. On a core without the library every row is an ordinary row. A
+ * dynamic list's title names the last row Select reached. */
 
 #include "rv_api.h"
 #include "rv_menus.h"
@@ -43,16 +44,21 @@ static uint32_t list_flags(const struct rv_context *ctx, uint32_t row)
 {
     switch (row) {
     case 1:
-    case 4:
         return IPODBT_ROW_GRAYED;
     case 2:
         return rv_setting_get_int(ctx->self, GRAY) ? IPODBT_ROW_GRAYED : 0;
+    case 3:
+        return IPODBT_ROW_SUBMENU;
+    case 4:
+        return IPODBT_ROW_SUBMENU | IPODBT_ROW_GRAYED;
+    case 6:
+        return IPODBT_ROW_SUBTITLE;
     default:
         return 0;
     }
 }
 
-/* Two rows at the top, devices, and two rows at the bottom of a list that
+/* A pair at the top, devices, and a pair at the bottom of a list that
  * scrolls. */
 enum { DEVICES = 10, DYNAMIC_ROWS = DEVICES + 4 };
 
@@ -82,7 +88,11 @@ static const char *dynamic_row(const struct rv_context *ctx, uint32_t index,
 static uint32_t dynamic_flags(const struct rv_context *ctx, uint32_t row)
 {
     (void)ctx;
-    return row == 3 ? IPODBT_ROW_GRAYED : 0;
+    if (row == 1 || row == DYNAMIC_ROWS - 1)
+        return IPODBT_ROW_SUBTITLE;
+    if (row >= 2 && row < DYNAMIC_ROWS - 2)
+        return IPODBT_ROW_SUBMENU | (row == 3 ? IPODBT_ROW_GRAYED : 0);
+    return 0;
 }
 
 static int chosen(const struct rv_context *ctx, uint32_t index)

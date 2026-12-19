@@ -1,6 +1,6 @@
 id = "row-flags"
 name = "Row Flags"
-description = "Shows grayed rows of the ipodbt-ui library."
+description = "Shows grayed rows, two-row entries and compact rows with an arrow."
 version = "0.1.0"
 author = "iPodBT"
 license = "GPL-3.0-only"

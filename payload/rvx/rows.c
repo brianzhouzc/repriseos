@@ -12,12 +12,20 @@
 #include "../menu_rows.h"
 #include "../../rvx-sdk/ipodbt-ui.h"
 
-_Static_assert((int)IPODBT_ROW_GRAYED == (int)CFW_ROW_GRAYED, "row flags");
+_Static_assert((int)IPODBT_ROW_GRAYED == (int)CFW_ROW_GRAYED &&
+                   (int)IPODBT_ROW_SUBTITLE == (int)CFW_ROW_SUBTITLE &&
+                   (int)IPODBT_ROW_SUBMENU == (int)CFW_ROW_SUBMENU,
+               "row flags");
 _Static_assert(sizeof(struct context) == sizeof(struct rv_context) &&
                    offsetof(struct context, row) == offsetof(struct rv_context, row),
                "RVX context ABI");
 
-enum { FLAGS = CFW_ROW_GRAYED };
+enum {
+    FLAGS = CFW_ROW_GRAYED | CFW_ROW_SUBTITLE | CFW_ROW_SUBMENU,
+    OWN = 0x80,   /* a row of the screen's own list, not a guest's or Apple's */
+    COMPACT = 32, /* the row types menu_rows.c registers */
+    SUBTITLE_ROW = 33,
+};
 
 struct rows {
     struct rows *next;
@@ -123,6 +131,13 @@ static u32 ask(const struct rows *r, struct context *ctx, u32 row)
     return flags;
 }
 
+u32 rvx_rows_ask(const struct core_screen *s, u32 row)
+{
+    const struct rows *r = rvx_rows_of(s);
+    struct context ctx = {.self = s->owner, .row = -1};
+    return r && r->flags ? ask(r, &ctx, row) : 0;
+}
+
 void rvx_rows_update(struct frame *f, const struct context *base)
 {
     const struct screen *d = f->screen;
@@ -144,11 +159,24 @@ void rvx_rows_update(struct frame *f, const struct context *base)
     struct context ctx = *base;
     for (u32 i = 0; i < count; i++) {
         u32 row = i, flags = 0;
+        /* A dynamic list's row types are the model's while it is styled. */
         if (!list)
-            flags = ask(r, &ctx, i);
+            flags = (ask(r, &ctx, i) &
+                     (core_lists_styled(s) ? FLAGS : (u32)CFW_ROW_GRAYED)) |
+                    OWN;
         else if (!rvx_guest_at(s, d, i, &row) && row < d->list.count &&
-                 d->list.rows[row].kind != RV_ROW_KIND_STOCK)
-            flags = ask(r, &ctx, row);
+                 d->list.rows[row].kind != RV_ROW_KIND_STOCK) {
+            /* A list's rows took their type when the list was built. */
+            u32 type = core_lists_row_type(s, d, row);
+            flags = (ask(r, &ctx, row) & CFW_ROW_GRAYED) | OWN |
+                    (type == SUBTITLE_ROW ? CFW_ROW_SUBTITLE : 0) |
+                    (type == COMPACT ? CFW_ROW_SUBMENU : 0);
+        }
+        /* A subtitle joins a row of the screen's own list above it, one that
+         * is no subtitle itself. */
+        if ((flags & CFW_ROW_SUBTITLE) &&
+            (!i || !(r->cached[i - 1] & OWN) || (r->cached[i - 1] & CFW_ROW_SUBTITLE)))
+            flags &= ~(u32)CFW_ROW_SUBTITLE;
         r->cached[i] = (uint8_t)flags;
     }
     r->count = count;
@@ -158,7 +186,7 @@ int rvx_rows_inert(const struct frame *f, u32 position)
 {
     const struct rows *r = f->native ? rvx_rows_of(f->native) : NULL;
     return r && r->active && r->screen == f->native && position < r->count &&
-           (r->cached[position] & CFW_ROW_GRAYED);
+           (r->cached[position] & (CFW_ROW_GRAYED | CFW_ROW_SUBTITLE));
 }
 
 int rvx_rows_flags(u32 table, u32 position)
@@ -167,4 +195,46 @@ int rvx_rows_flags(u32 table, u32 position)
         if (r->screen && r->active && r->screen->id + 3 == table)
             return position < r->count ? r->cached[position] & FLAGS : 0;
     return -1;
+}
+
+/* The flags of row `row` of dynamic list frame `f`. */
+static u32 flags_of(const struct frame *f, u32 row)
+{
+    const struct rows *r = rvx_rows_of(f->native);
+    return r && r->active && r->screen == f->native && row < r->count
+               ? r->cached[row] & FLAGS
+               : 0;
+}
+
+/* The styles a row of `base` style may take, zero-terminated; Apple builds a
+ * template of each for the list. Static: the answer stays valid. */
+static const u32 *layout_set(u32 base)
+{
+    static u32 sets[8][4];
+    unsigned i = 0;
+    for (; i < 7 && sets[i][0] && sets[i][0] != base; i++) {
+    }
+    sets[i][0] = base;
+    sets[i][1] = COMPACT;
+    sets[i][2] = SUBTITLE_ROW;
+    return sets[i];
+}
+
+int rvx_rows_layout(const struct frame *f, u32 row, u32 type, uintptr_t *out)
+{
+    const struct screen *d = f->screen;
+    if (!f->native || !core_lists_row_styled(f->native, d))
+        return 0;
+    u32 base = core_lists_base_style(d, 0);
+    if (type == Property_LayoutSet) {
+        *out = (uintptr_t)layout_set(base);
+        return 1;
+    }
+    if (type != Property_Layout)
+        return 0;
+    u32 flags = flags_of(f, row);
+    *out = flags & CFW_ROW_SUBTITLE  ? SUBTITLE_ROW
+           : flags & CFW_ROW_SUBMENU ? COMPACT
+                                     : base;
+    return 1;
 }
