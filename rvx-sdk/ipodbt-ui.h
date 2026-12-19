@@ -13,9 +13,10 @@
 #include "rv_api.h"
 
 enum {
-    /* Title and value in gray, no submenu arrow; the wheel skips the row and
-     * Select on it does nothing. A list with nothing else keeps an internal
-     * cursor with no highlight and no click. */
+    /* Title and value in gray, no submenu arrow; the wheel and the Up and
+     * Down keys (a remote's arrows) skip the row, and Select on it does
+     * nothing. A list with nothing else keeps an internal cursor with no
+     * highlight and no click. */
     IPODBT_ROW_GRAYED = 1,
     /* The second line of the row shown above it, in Apple's smaller font. The
      * two stay 24-pixel rows under one highlight, and moving onto the first
