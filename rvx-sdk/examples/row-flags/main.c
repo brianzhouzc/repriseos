@@ -12,7 +12,7 @@
 #include "rv_libc.h"
 #include "ipodbt-ui.h"
 
-enum { GRAY = 1, CHOSEN };
+enum { GRAY = 1, CHOSEN, HIDE };
 
 static void nothing(const struct rv_context *ctx)
 {
@@ -27,6 +27,13 @@ static void toggle(const struct rv_context *ctx)
     rv_ui_refresh(ctx->self, NULL);
 }
 
+/* Hides Confirm, and with it the warning's place as its subtitle. */
+static void hide_confirm(const struct rv_context *ctx)
+{
+    rv_setting_set_int(ctx->self, HIDE, !rv_setting_get_int(ctx->self, HIDE));
+    rv_ui_refresh(ctx->self, NULL);
+}
+
 static const struct rv_row rows[] = {
     RV_ROW_ACTION(RV_TEXT(action), nothing),
     RV_ROW_SETTING(RV_TEXT(grayed_info), GRAY),
@@ -36,10 +43,16 @@ static const struct rv_row rows[] = {
     RV_ROW_ACTION(RV_TEXT(confirm), nothing),
     RV_ROW_INFO(RV_TEXT(warning), NULL),
     RV_ROW_ACTION(RV_TEXT(toggle), toggle),
+    RV_ROW_ACTION(RV_TEXT(hide), hide_confirm),
     RV_ROW_PUSH(RV_TEXT(dynamic), "dynamic"),
     RV_ROW_PUSH(RV_TEXT(below), "below"),
     RV_ROW_PUSH(RV_TEXT(info), "info"),
 };
+
+static int row_shown(const struct rv_context *ctx, uint32_t row)
+{
+    return row != 5 || !rv_setting_get_int(ctx->self, HIDE);
+}
 
 static uint32_t list_flags(const struct rv_context *ctx, uint32_t row)
 {
@@ -53,7 +66,8 @@ static uint32_t list_flags(const struct rv_context *ctx, uint32_t row)
     case 4:
         return IPODBT_ROW_SUBMENU | IPODBT_ROW_GRAYED;
     case 6:
-        return IPODBT_ROW_SUBTITLE;
+        /* No longer a subtitle once Confirm is hidden, as ipodbt-ui.h asks. */
+        return rv_setting_get_int(ctx->self, HIDE) ? 0 : IPODBT_ROW_SUBTITLE;
     default:
         return 0;
     }
@@ -139,6 +153,7 @@ static uint32_t all_grayed(const struct rv_context *ctx, uint32_t row)
 static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(GRAY, RV_TEXT(toggle), 1),
     RV_SETTING_INT(CHOSEN, RV_TEXT(dynamic), 0, 0, DYNAMIC_ROWS),
+    RV_SETTING_BOOL(HIDE, RV_TEXT(hide), 0),
 };
 
 /* A long-press menu on the lists with flags. */
@@ -147,8 +162,8 @@ static const struct rv_context_row context[] = {
 };
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST("rows", RV_TEXT(row_flags), rows, .layout = RV_LAYOUT_FULL,
-                   RV_SCREEN_CONTEXT(context)),
+    RV_SCREEN_LIST("rows", RV_TEXT(row_flags), rows, .list.available = row_shown,
+                   .layout = RV_LAYOUT_FULL, RV_SCREEN_CONTEXT(context)),
     RV_SCREEN_DYNAMIC_LIST("dynamic", RV_TEXT(dynamic), dynamic_count, dynamic_row,
                            .dynamic.select = chosen, .title_text = dynamic_title,
                            .layout = RV_LAYOUT_FULL, RV_SCREEN_CONTEXT(context)),

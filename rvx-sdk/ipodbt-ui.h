@@ -20,8 +20,11 @@ enum {
     /* The second line of the row shown above it, in Apple's smaller font. The
      * two stay 24-pixel rows under one highlight, and moving onto the first
      * scrolls both into view. The subtitle takes no focus and does nothing on
-     * Select. Ignored on the first row, under a subtitle, and under a hosted
-     * or stock Settings row; clear it when the row above is hidden. */
+     * Select. It joins only a row of the screen's own that is no subtitle: not
+     * on the first row, under a subtitle, or under a hosted or stock Settings
+     * row. Clear it when the row above is hidden. A dynamic list's row is
+     * then an ordinary row; a list's row keeps its smaller line (below) and
+     * shows gray, with no focus. Hide that row too to take it away. */
     IPODBT_ROW_SUBTITLE = 2,
     /* A 24-pixel row with its value beside the label and Apple's submenu
      * arrow, which the iPod shows on the highlighted row. For a row with a
@@ -40,9 +43,10 @@ enum {
  *
  * GRAYED changes at each refresh. SUBTITLE and SUBMENU choose a row's type:
  * a dynamic list's rows take theirs at each refresh, a list's declared rows
- * when the list is first built, and keep it until the iPod restarts. A
- * dynamic list whose detail is not beside the label has 44-pixel rows: there
- * only GRAYED applies, and its rows keep their type.
+ * when the list is first built, and keep it until the iPod restarts. After
+ * that, clearing SUBTITLE on a list's row only unpairs it, and SUBMENU is
+ * read no more. A dynamic list whose detail is not beside the label has
+ * 44-pixel rows: there only GRAYED applies, and its rows keep their type.
  *
  * `flags` must be code of a loaded module; it is dropped when that module
  * unloads. RV_OK; RV_NOT_FOUND to stop a screen without a callback;

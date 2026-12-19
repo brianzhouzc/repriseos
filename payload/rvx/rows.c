@@ -53,7 +53,7 @@ static struct rows **find(const Pkg *p, const char *name)
 /* 1 when `function` is code of one of `p`'s loaded modules. */
 static int in_code(const Pkg *p, const void *function)
 {
-    uintptr_t address = (uintptr_t)function & ~1u;
+    uintptr_t address = (uintptr_t)function & ~(uintptr_t)1;
     for (u32 i = 0; p->manifest && p->modules && i < p->manifest->modules; i++) {
         const struct rvx_module *m = p->modules + i;
         if (m->image && address - (uintptr_t)m->image < m->text)
@@ -159,6 +159,7 @@ void rvx_rows_update(struct frame *f, const struct context *base)
     struct context ctx = *base;
     for (u32 i = 0; i < count; i++) {
         u32 row = i, flags = 0;
+        int line = 0; /* a list's row built as a subtitle */
         /* A dynamic list's row types are the model's while it is styled. */
         if (!list)
             flags = (ask(r, &ctx, i) &
@@ -166,10 +167,11 @@ void rvx_rows_update(struct frame *f, const struct context *base)
                     OWN;
         else if (!rvx_guest_at(s, d, i, &row) && row < d->list.count &&
                  d->list.rows[row].kind != RV_ROW_KIND_STOCK) {
-            /* A list's rows took their type when the list was built. */
-            u32 type = core_lists_row_type(s, d, row);
-            flags = (ask(r, &ctx, row) & CFW_ROW_GRAYED) | OWN |
-                    (type == SUBTITLE_ROW ? CFW_ROW_SUBTITLE : 0) |
+            /* A list's rows took their type when the list was built. One built
+             * as a subtitle is a subtitle while the callback still says so. */
+            u32 type = core_lists_row_type(s, d, row), asked = ask(r, &ctx, row);
+            line = type == SUBTITLE_ROW;
+            flags = (asked & (CFW_ROW_GRAYED | (line ? CFW_ROW_SUBTITLE : 0))) | OWN |
                     (type == COMPACT ? CFW_ROW_SUBMENU : 0);
         }
         /* A subtitle joins a row of the screen's own list above it, one that
@@ -177,6 +179,10 @@ void rvx_rows_update(struct frame *f, const struct context *base)
         if ((flags & CFW_ROW_SUBTITLE) &&
             (!i || !(r->cached[i - 1] & OWN) || (r->cached[i - 1] & CFW_ROW_SUBTITLE)))
             flags &= ~(u32)CFW_ROW_SUBTITLE;
+        /* A list's subtitle line that joins no row keeps its smaller type: it
+         * stays gray, with no focus. */
+        if (line && !(flags & CFW_ROW_SUBTITLE))
+            flags |= CFW_ROW_GRAYED;
         r->cached[i] = (uint8_t)flags;
     }
     r->count = count;
