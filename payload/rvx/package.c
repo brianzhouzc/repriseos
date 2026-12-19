@@ -9,6 +9,8 @@
 #include "../../rvx-sdk/rv_api.h"
 #include "../../rvx-sdk/rv_debug.h"
 #include "../../rvx-sdk/reprise.h"
+#include "../../rvx-sdk/ipodbt-ui.h"
+#include "rows.h"
 #include "../../rvx-sdk/osos-2.0.5.h"
 
 /* RVX format 1 and RVMF version 5. */
@@ -372,8 +374,14 @@ static const struct export core_exports[] = {
 static const struct export reprise_exports[] = {
 #include "rvx_reprise_exports.inc"
 };
+/* iPodBT fork: row flags (rows.c, rvx-sdk/ipodbt-ui.toml). */
+#define IPODBT_UI_EXPORT CORE_EXPORT
+static const struct export ipodbt_ui_exports[] = {
+#include "rvx_ipodbt_ui_exports.inc"
+};
 #undef CORE_EXPORT
 #undef REPRISE_EXPORT
+#undef IPODBT_UI_EXPORT
 
 uint32_t reprise_legacy_preference(uint32_t key, void *data, uint32_t capacity)
 {
@@ -429,6 +437,12 @@ static int resolve(Pkg *p, const struct symbol_import *imp, u32 *value)
             if (imp->library == REPRISE_LIBRARY_HASH) {
                 *value = find_export(reprise_exports,
                                      sizeof reprise_exports / sizeof *reprise_exports,
+                                     imp->symbol);
+                return *value || unresolved(p, i);
+            }
+            if (imp->library == IPODBT_UI_LIBRARY_HASH) {
+                *value = find_export(ipodbt_ui_exports,
+                                     sizeof ipodbt_ui_exports / sizeof *ipodbt_ui_exports,
                                      imp->symbol);
                 return *value || unresolved(p, i);
             }
@@ -587,6 +601,7 @@ static void release(Pkg *p, struct rvx_module *m)
     rvx_forget_colors(p, m->image, m->size);
     rvx_forget_provider(p, m->image, m->size);
     rvx_forget_reload(p, m->image, m->size);
+    rvx_rows_forget(p, m->image, m->size);
     rvx_count_free(p, m->image_bytes);
     osos_import_free(m->image);
     m->image = NULL;
@@ -691,7 +706,8 @@ static int start(Pkg *p)
     for (u32 i = 0; i < p->manifest->library_count; i++) {
         u32 hash = rvx_hash(s);
         Pkg *lib = library(hash);
-        if (hash != REPRISE_LIBRARY_HASH && (!lib || !start(lib)) && !optional(p, i)) {
+        if (hash != REPRISE_LIBRARY_HASH && hash != IPODBT_UI_LIBRARY_HASH &&
+            (!lib || !start(lib)) && !optional(p, i)) {
             p->failure = RVX_FAIL_NO_LIBRARY;
             p->library = (uint8_t)i;
             goto failed;

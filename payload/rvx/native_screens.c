@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "native_ui.h"
+#include "rows.h"
 #include "cfw.h"
 #include "patch.h"
 
@@ -132,6 +133,7 @@ int rvx_prepare_native(struct frame *f, u32 *screen_id, u32 *layout_id)
     ctx.controller = ctx.list = NULL;
     ctx.row = -1;
     core_lists_ask_available(s, d, &ctx);
+    rvx_rows_update(f, &ctx);
     *screen_id = split ? core_lists_screen_id(s, 1) : s->id;
     *layout_id = list ? core_lists_initial_layout(s, d, split) : *screen_id + 1;
     return 1;
@@ -587,6 +589,10 @@ PATCH_ARM int rvx_native_action(void *controller, const char *name, u32 argument
                     ? (id - rows) / 2
                     : osos_selection_index(osos_ui_selection());
         if (i >= (d->kind == RV_SCREEN_KIND_LIST ? d->list.count : rvx_row_count(f)))
+            return 1;
+        /* A grayed row (rows.c) does nothing: a page with nothing else
+         * keeps its cursor on one. */
+        if (rvx_rows_inert(f, osos_selection_index(osos_ui_selection())))
             return 1;
         /* A list keeps the highlighted position: guests may sit before row i. */
         f->selected = d->kind == RV_SCREEN_KIND_LIST

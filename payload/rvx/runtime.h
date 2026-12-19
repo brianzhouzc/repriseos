@@ -35,6 +35,10 @@ int cfw_rvx_property(uint32_t type, uint32_t property, uintptr_t *out);
  * sees the copy as the original. */
 uint32_t cfw_rvx_stock_view(uint32_t view);
 void cfw_rvx_reset(void);
+/* The row flags (menu_rows.h) of visible row `position` of the list showing
+ * ITEM table `table`, 0 past its rows; -1 for a list whose screen registered
+ * none, and for every list while the runtime is down (iPodBT fork). */
+int cfw_rvx_row_flags(uint32_t table, uint32_t position);
 
 unsigned cfw_rvx_visible_rows(unsigned menu);
 /* Settings > Main Menu and Music Menu positions of extension toggle rows. */

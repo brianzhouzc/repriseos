@@ -27,5 +27,7 @@ struct rvx_host {
     uint32_t (*stock_view)(uint32_t);
     uint32_t (*visible_locate)(unsigned, uint32_t, uint32_t *);
     int (*crash_owner)(const struct panic_frame *, struct cfw_crash_owner *);
+    /* iPodBT fork: the row flags of the list showing an ITEM table (rows.c). */
+    int (*row_flags)(uint32_t, uint32_t);
 };
 #endif

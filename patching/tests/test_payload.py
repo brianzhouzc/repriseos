@@ -28,6 +28,7 @@ class PayloadTests(unittest.TestCase):
                 "panic_backlight",
                 "rvx_crash",
                 "rvx_push",
+                "menu_rows",
             ):
                 with self.subTest(fixture=name):
                     executable = directory / name

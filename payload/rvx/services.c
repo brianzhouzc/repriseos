@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "screen.h"
 #include "native_ui.h"
+#include "rows.h"
 #include "cfw.h"
 #include "osos.h"
 #include "patch.h"
@@ -358,8 +359,10 @@ void rv_ui_refresh(rv_extension_handle self, const char *s)
     for (struct frame *f = rvx_top; f; f = f->parent)
         if (f->ctx.self == p &&
             (!s || (f->screen->id && cfw_string_equal(f->screen->id, s)))) {
-            if (f->native)
+            if (f->native) {
                 core_lists_ask_available(f->native, f->screen, &f->ctx);
+                rvx_rows_update(f, &f->ctx);
+            }
             rvx_native_refresh(f);
         }
     if (!s) {

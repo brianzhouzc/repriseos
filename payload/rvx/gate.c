@@ -172,6 +172,12 @@ int cfw_rvx_crash_owner(const struct panic_frame *frame, struct cfw_crash_owner 
     return host && host->crash_owner(frame, out);
 }
 
+int cfw_rvx_row_flags(uint32_t table, uint32_t position)
+{
+    /* The runtime's resource ids, its ITEM tables' among them, start 0x71. */
+    return host && table >> 24 == 0x71 ? host->row_flags(table, position) : -1;
+}
+
 uint32_t rvx_dispatch(uint32_t *registers, unsigned slot)
 {
     return host->dispatch(registers, slot);

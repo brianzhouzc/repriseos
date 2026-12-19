@@ -139,11 +139,13 @@ CORE_ID = "reprise"
 CORE_LIBRARY_ID = "core"
 # `rv` and ids starting with rv- or rv_ would give a library the core's rv_
 # export prefix.
-RESERVED_IDS = {CORE_ID, CORE_LIBRARY_ID, "rv"}
+# The iPodBT fork's library of row flags (ipodbt-ui.toml).
+IPODBT_UI_ID = "ipodbt-ui"
+RESERVED_IDS = {CORE_ID, CORE_LIBRARY_ID, "rv", IPODBT_UI_ID}
 # Libraries the core answers itself, declared in the SDK as <id>.toml. A
 # manifest lists them as optional. The extension then also runs on a core
 # without them. This core answers its own id.
-CORE_LIBRARIES = frozenset({CORE_ID})
+CORE_LIBRARIES = frozenset({CORE_ID, IPODBT_UI_ID})
 MODULE_PATTERN = re.compile(r"[a-z0-9_-]+")
 ASSET_PATTERN = re.compile(r"[a-z0-9_-]{1,31}")
 ASSET_KEYS = {"name", "file", "preload", "compress", "kind"}
