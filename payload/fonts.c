@@ -46,9 +46,12 @@ static const uint32_t *fonts_field(void *font, unsigned offset)
  * strikes) or disk mode frees them. Freeing them here, with a Normal build,
  * would also free Apple's own later strikes, which hold most of the letters
  * of its strings: in the emulator its rows then drew "Discoect". Below the
- * limit fit the characters a font lacks of any one 48-byte device name, at
- * most 17 ASCII symbols and 15 two-byte letters, beside Apple's few strikes.
- * Past it a new character stays undrawn until Apple frees strikes. */
+ * limit fit the characters a font lacks of any one 48-byte device name: at
+ * most 35, as 23 ASCII symbols (Device Info's value font lacks 23, the row
+ * font 18) and 12 two-byte letters, beside Apple's two or three strikes and
+ * the append strike the runtime's text pools add (payload/rvx/text.c) after
+ * each preload pass or language switch that brings new characters. Past the
+ * limit a new character stays undrawn until Apple frees strikes. */
 #define STRIKES_LIMIT 40
 
 struct font_class {
