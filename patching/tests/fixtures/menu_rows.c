@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Row flags on Apple's lists (payload/menu_rows.c): the wheel, Select, drawing,
+/* Row flags on Apple's lists (payload/menu_rows.c): the wheel, the Up and Down
+ * keys, Select, drawing,
  * the model's colour and arrow answers, damage, two-row entries and the
  * private row types, against a host model of MenuView and MenuList. Ported
  * from iPodBT's custom firmware regressions (cfw/tests/test_ui_native.c). */
@@ -69,11 +70,13 @@ void rows_original_select(void *view, int index, int notify)
     ((struct list *)view)->selected = index;
 }
 
-/* Apple's scroll to the selection writes the index it is given into its own
- * cursors after Select: it must be the final row, never a skipped one. */
+/* Apple's scroll to the selection (0827d1c4) clears the old row before it calls
+ * Select, and writes the index it is given into its own cursors after it: it
+ * must be the final row, never a skipped one. */
 void rows_show_selection(void *view, int index)
 {
     ++show_calls;
+    ((struct list *)view)->selected = 0;
     cfw_menu_rows_select(view, index, 7);
     ((struct list *)view)->data_cursor = index;
 }
@@ -103,6 +106,24 @@ int rows_original_group_move(void *view, int delta)
     ++group_moves;
     last_delta = delta;
     return 41;
+}
+
+static unsigned original_ups, original_downs;
+
+int rows_original_move_up(void *view, int rows)
+{
+    assert(view);
+    ++original_ups;
+    last_delta = rows;
+    return 51;
+}
+
+int rows_original_move_down(void *view, int rows)
+{
+    assert(view);
+    ++original_downs;
+    last_delta = rows;
+    return 61;
 }
 
 void rows_original_invalidate(void *view, int index)
@@ -391,6 +412,48 @@ static void test_wheel(void)
     assert(wheel(&v, -1, 1) && v.selected == 2);
 }
 
+/* The Up and Down keys (a remote's arrows) reach MoveUp and MoveDown from
+ * MenuView's key handler, not Move: they cross grayed rows and subtitles as
+ * the wheel does (iPodBT #30). */
+static void test_keys(void)
+{
+    int frame[0x90 / 4] = {0};
+    /* Add Device after a search: Search Again over its status, then devices. */
+    struct list v = {
+        .count = 6, .table = OWNED, .row = frame, .selected = 2, .data_cursor = 2};
+    unsigned ups = original_ups, downs = original_downs, before = clicks;
+    unsigned scrolled = scrolls;
+    set_flags((const uint8_t[]){0, S, 0, 0, 0, 0}, 6);
+    assert(cfw_menu_rows_move_up(&v, 1) && v.selected == 0 && v.data_cursor == 0);
+    assert(scrolls == scrolled + 1 && scrolled_to == 0); /* the whole pair shows */
+    assert(!cfw_menu_rows_move_up(&v, 1) && v.selected == 0); /* the top */
+    assert(cfw_menu_rows_move_down(&v, 1) && v.selected == 2 && v.data_cursor == 2);
+    assert(cfw_menu_rows_move_down(&v, 3) && v.selected == 5);
+    assert(!cfw_menu_rows_move_down(&v, 1) && v.selected == 5); /* the bottom */
+    /* A device page after a failed job: Status, Connect, Forget This Device,
+     * "Operation failed", Device Info. */
+    v.count = 5;
+    v.selected = v.data_cursor = 4;
+    set_flags((const uint8_t[]){G, 0, 0, G, 0}, 5);
+    assert(cfw_menu_rows_move_up(&v, 1) && v.selected == 2 && v.data_cursor == 2);
+    assert(cfw_menu_rows_move_up(&v, 1) && v.selected == 1);
+    assert(!cfw_menu_rows_move_up(&v, 1) && v.selected == 1); /* Status is no stop */
+    assert(cfw_menu_rows_move_down(&v, 1) && v.selected == 2);
+    assert(cfw_menu_rows_move_down(&v, 1) && v.selected == 4 && v.data_cursor == 4);
+    /* Up by a negative count is down, as in Apple's MoveUp; no overflow. */
+    assert(cfw_menu_rows_move_up(&v, INT_MAX) && v.selected == 1);
+    assert(cfw_menu_rows_move_up(&v, INT_MIN) && v.selected == 4);
+    assert(cfw_menu_rows_move_down(&v, INT_MIN) && v.selected == 1);
+    assert(!cfw_menu_rows_move_down(&v, 0) && !cfw_menu_rows_move_up(&v, 0));
+    /* Nothing to focus: the cursor stays. */
+    set_flags((const uint8_t[]){G, G, G, G, G}, 5);
+    assert(!cfw_menu_rows_move_up(&v, 1) && !cfw_menu_rows_move_down(&v, 1) &&
+           v.selected == 1);
+    /* Apple's own are never asked, and nothing clicks: the key handler plays
+     * no click for these. */
+    assert(original_ups == ups && original_downs == downs && clicks == before);
+}
+
 static void test_pairs(void)
 {
     int frame[0x90 / 4] = {0};
@@ -496,6 +559,11 @@ static void test_passthrough(void)
                last_delta == -3);
         assert(cfw_menu_rows_group_move(&v, 4) == 41 && group_moves == groups + 1 &&
                last_delta == 4);
+        unsigned ups = original_ups, downs = original_downs;
+        assert(cfw_menu_rows_move_up(&v, 2) == 51 && original_ups == ups + 1 &&
+               last_delta == 2);
+        assert(cfw_menu_rows_move_down(&v, 3) == 61 && original_downs == downs + 1 &&
+               last_delta == 3);
         assert(show_calls == shown);
         cfw_menu_rows_select(&v, 0, 7);
         assert(v.selected == 0);
@@ -524,6 +592,7 @@ int main(void)
     test_query();
     test_wheel();
     test_pairs();
+    test_keys();
     test_damage();
     test_passthrough();
     return 0;

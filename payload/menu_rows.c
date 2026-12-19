@@ -6,6 +6,7 @@
  * first asks the runtime whether the list's ITEM table is one with flags.
  * Ported from iPodBT's custom firmware (cfw/bt_ui_native.c), where the same
  * hooks served its Bluetooth menus. */
+#include <limits.h>
 #include "menu_rows.h"
 #include "native/menu_view.h"
 
@@ -39,6 +40,8 @@ int rows_original_query(void *model, uint32_t kind, uint32_t property, int index
                         uintptr_t *out);
 int rows_original_move(void *view, int delta);
 int rows_original_group_move(void *view, int delta);
+int rows_original_move_up(void *view, int rows);
+int rows_original_move_down(void *view, int rows);
 void rows_original_invalidate(void *view, int index);
 void *rows_original_provider(void *storage, int arrow, int width);
 void **rows_provider_slots(void);
@@ -91,6 +94,26 @@ PATCH_POINTER(OSOS_MENU_VIEW_2_GROUP_MOVE_SLOT, OSOS_MENU_VIEW_GROUP_MOVE,
               cfw_menu_rows_group_move);
 PATCH_POINTER(OSOS_MENU_VIEW_3_GROUP_MOVE_SLOT, OSOS_MENU_VIEW_GROUP_MOVE,
               cfw_menu_rows_group_move);
+/* Up and Down from MenuView's key handler (a remote's arrows) go to MoveUp and
+ * MoveDown, not to Move. Apple's MoveUp hands Select the next row whatever it
+ * is, after clearing the old one, so Select cannot tell the direction: the
+ * final row is chosen here too. */
+PATCH_POINTER(OSOS_MENU_VIEW_0_MOVE_UP_SLOT, OSOS_MENU_VIEW_MOVE_UP,
+              cfw_menu_rows_move_up);
+PATCH_POINTER(OSOS_MENU_VIEW_1_MOVE_UP_SLOT, OSOS_MENU_VIEW_MOVE_UP,
+              cfw_menu_rows_move_up);
+PATCH_POINTER(OSOS_MENU_VIEW_2_MOVE_UP_SLOT, OSOS_MENU_VIEW_MOVE_UP,
+              cfw_menu_rows_move_up);
+PATCH_POINTER(OSOS_MENU_VIEW_3_MOVE_UP_SLOT, OSOS_MENU_VIEW_MOVE_UP,
+              cfw_menu_rows_move_up);
+PATCH_POINTER(OSOS_MENU_VIEW_0_MOVE_DOWN_SLOT, OSOS_MENU_VIEW_MOVE_DOWN,
+              cfw_menu_rows_move_down);
+PATCH_POINTER(OSOS_MENU_VIEW_1_MOVE_DOWN_SLOT, OSOS_MENU_VIEW_MOVE_DOWN,
+              cfw_menu_rows_move_down);
+PATCH_POINTER(OSOS_MENU_VIEW_2_MOVE_DOWN_SLOT, OSOS_MENU_VIEW_MOVE_DOWN,
+              cfw_menu_rows_move_down);
+PATCH_POINTER(OSOS_MENU_VIEW_3_MOVE_DOWN_SLOT, OSOS_MENU_VIEW_MOVE_DOWN,
+              cfw_menu_rows_move_down);
 PATCH_POINTER(OSOS_MENU_LIST_QUERY_SLOT, OSOS_MENU_LIST_QUERY, cfw_menu_rows_query);
 /* Before any row is built; slots 32 and 33 are free in this firmware. */
 PATCH_CALL(OSOS_MENU_PROVIDER_CONSTRUCTOR_CALL, OSOS_MENU_PROVIDER_CONSTRUCTOR,
@@ -181,6 +204,16 @@ static int rows_original_move(void *view, int delta)
 static int rows_original_group_move(void *view, int delta)
 {
     return ((int (*)(void *, int))OSOS_MENU_VIEW_GROUP_MOVE)(view, delta);
+}
+
+static int rows_original_move_up(void *view, int rows)
+{
+    return ((int (*)(void *, int))OSOS_MENU_VIEW_MOVE_UP)(view, rows);
+}
+
+static int rows_original_move_down(void *view, int rows)
+{
+    return ((int (*)(void *, int))OSOS_MENU_VIEW_MOVE_DOWN)(view, rows);
 }
 
 static void rows_original_invalidate(void *view, int index)
@@ -403,10 +436,12 @@ PATCH_ARM int cfw_menu_rows_query(void *model, uint32_t kind, uint32_t property,
     return rows_original_query(model, kind, property, index, out);
 }
 
-/* The wheel on a list with flags, before Apple's clicker admission: 0 for any
- * other list; otherwise *moved says whether the highlight really moved. Apple's
- * wheel callers pass the direction; looking at the rows in Select would be too
- * late, as a parent method may already have decided to click for that row. */
+/* The wheel, and the Up and Down keys, on a list with flags, before Apple's
+ * clicker admission: 0 for any other list; otherwise *moved says whether the
+ * highlight really moved. Apple's callers pass the direction; looking at the
+ * rows in Select would be too late, as a parent method may already have
+ * decided to click for that row, and Apple's scroll to the selection clears
+ * the old row before it calls Select. */
 static int move_rows(void *view, int delta, int *moved)
 {
     uint32_t table = rows_view_table(view), steps;
@@ -457,6 +492,22 @@ PATCH_ARM int cfw_menu_rows_group_move(void *view, int delta)
     int moved;
     return move_rows(view, delta, &moved) ? moved
                                           : rows_original_group_move(view, delta);
+}
+
+/* MoveUp and MoveDown by `rows`, as Move's halves: the remote's Up and Down
+ * cross grayed rows and subtitles as the wheel does and stop at the ends. */
+PATCH_ARM int cfw_menu_rows_move_up(void *view, int rows)
+{
+    int moved;
+    return move_rows(view, rows == INT_MIN ? INT_MAX : -rows, &moved)
+               ? moved
+               : rows_original_move_up(view, rows);
+}
+
+PATCH_ARM int cfw_menu_rows_move_down(void *view, int rows)
+{
+    int moved;
+    return move_rows(view, rows, &moved) ? moved : rows_original_move_down(view, rows);
 }
 
 PATCH_ARM void cfw_menu_rows_select(void *view, int index, int notify)
