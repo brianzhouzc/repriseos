@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The row flags' registrations and cache (payload/rvx/rows.c): what the
  * visible rows of a list and a dynamic list answer, the subtitle rules, the
- * 128-row limit and the Select guard, against stubs of the runtime's lists. */
+ * 128-row limit and the Select guard, the frame the flags follow when one
+ * screen is open twice, and a hosted row shown or hidden, against stubs of
+ * the runtime's lists. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -12,6 +14,7 @@
 #undef _Static_assert
 
 u32 cfw_rvx_running;
+struct frame *rvx_top;
 
 void *rvx_alloc(Pkg *p, u32 bytes)
 {
@@ -84,10 +87,13 @@ uint32_t core_lists_base_style(const struct screen *d, uint32_t i)
 
 /* What the extension answers, by declared row (a list) or row (a dynamic list). */
 static u32 answers[CFW_ROWS_MAX + 8];
+/* How many rows the callbacks were asked for. */
+static u32 asked;
 
 static uint32_t flags(const struct rv_context *ctx, uint32_t row)
 {
     assert(ctx->row == (int32_t)row && cfw_rvx_running == 0x1234);
+    asked++;
     return answers[row];
 }
 
@@ -98,7 +104,16 @@ static uint32_t other(const struct rv_context *ctx, uint32_t row)
     return 0;
 }
 
-/* The extension: one module whose code holds both callbacks. */
+/* A page that grays the row its arg names, as a folder-style screen pushed
+ * again from itself with arg + 1 would. */
+static uint32_t by_arg(const struct rv_context *ctx, uint32_t row)
+{
+    assert(ctx->row == (int32_t)row && cfw_rvx_running == 0x1234);
+    asked++;
+    return row == (uint32_t)(uintptr_t)ctx->arg ? IPODBT_ROW_GRAYED : 0;
+}
+
+/* The extension: one module whose code holds the callbacks. */
 static struct rvx_manifest manifest = {.modules = 1};
 static struct rvx_module module;
 static Pkg extension;
@@ -106,10 +121,12 @@ static Pkg extension;
 static Pkg *package(void)
 {
     Pkg *p = &extension;
-    uintptr_t low =
-        (uintptr_t)flags < (uintptr_t)other ? (uintptr_t)flags : (uintptr_t)other;
-    uintptr_t high =
-        (uintptr_t)flags < (uintptr_t)other ? (uintptr_t)other : (uintptr_t)flags;
+    const uintptr_t code[] = {(uintptr_t)flags, (uintptr_t)other, (uintptr_t)by_arg};
+    uintptr_t low = code[0], high = code[0];
+    for (unsigned i = 1; i < sizeof code / sizeof *code; i++) {
+        low = code[i] < low ? code[i] : low;
+        high = code[i] > high ? code[i] : high;
+    }
     /* The core drops a Thumb bit before the range check; on the host a
      * function may start at an odd address, so the image starts below it. */
     low &= ~(uintptr_t)1;
@@ -223,6 +240,176 @@ static void test_list(Pkg *p)
     assert(rvx_rows_flags(table, 0) == -1);
 }
 
+/* A push, as screens.c makes it: the frame's flags are asked while it is
+ * prepared, with no controller, before it joins the open frames. */
+static void push(struct frame *f)
+{
+    struct context ctx = f->ctx;
+    ctx.controller = NULL;
+    ctx.row = -1;
+    f->parent = rvx_top;
+    rvx_rows_update(f, &ctx);
+    rvx_top = f;
+}
+
+/* rv_ui_refresh(self, NULL) (services.c): every open frame from the top down. */
+static void refresh(void)
+{
+    for (struct frame *f = rvx_top; f; f = f->parent)
+        rvx_rows_update(f, &f->ctx);
+}
+
+/* A pop: the top frame closes, then the list below activates (screens.c). */
+static void pop(void)
+{
+    rvx_top = rvx_top->parent;
+    rvx_rows_shown(rvx_top);
+}
+
+/* 1 when visible row `row` of `table` is grayed and nothing else. */
+static int gray(u32 table, u32 row)
+{
+    return rvx_rows_flags(table, row) == CFW_ROW_GRAYED;
+}
+
+/* One dynamic list open three times, with arg 0, 1 and 2, and another
+ * screen of the extension, whose flags none registered. The list reads the
+ * top frame of its screen. */
+static struct named_screen pages = {.s = {.id = 0x71000300}};
+static struct named_screen plain = {.s = {.id = 0x71000400}};
+static struct screen pages_screen = {.id = "pages", .kind = RV_SCREEN_KIND_DYNAMIC_LIST};
+static struct screen plain_screen = {.id = "plain", .kind = RV_SCREEN_KIND_DYNAMIC_LIST};
+static struct frame page[3], other_screen;
+enum { PAGES = 0x71000303 }; /* its ITEM table */
+
+static void open_pages(Pkg *p)
+{
+    strcpy(pages.s.name, "pages");
+    strcpy(plain.s.name, "plain");
+    pages.s.owner = plain.s.owner = p;
+    for (unsigned i = 0; i < 3; i++)
+        page[i] = (struct frame){.ctx = {.self = p, .arg = (void *)(uintptr_t)i},
+                                 .screen = &pages_screen,
+                                 .native = &pages.s};
+    other_screen = (struct frame){
+        .ctx = {.self = p}, .screen = &plain_screen, .native = &plain.s};
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "pages", by_arg) == RV_OK);
+    dynamic_rows = 4;
+    styled = 1;
+    rvx_top = NULL;
+}
+
+static void close_pages(Pkg *p)
+{
+    rvx_top = NULL;
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "pages", NULL) == RV_OK);
+}
+
+/* A refresh with two pages open: the flags are the top page's. */
+static void test_refresh(Pkg *p)
+{
+    open_pages(p);
+    push(&page[0]);
+    assert(gray(PAGES, 0) && !gray(PAGES, 1));
+    push(&page[1]);
+    assert(!gray(PAGES, 0) && gray(PAGES, 1));
+    /* rv_ui_refresh asks for both frames, the top one first. */
+    refresh();
+    assert(!gray(PAGES, 0) && gray(PAGES, 1));
+    assert(rvx_rows_inert(&page[1], 1) && !rvx_rows_inert(&page[1], 0));
+    /* With another screen between them, too. */
+    push(&other_screen);
+    push(&page[2]);
+    refresh();
+    assert(gray(PAGES, 2) && !gray(PAGES, 0) && !gray(PAGES, 1));
+    close_pages(p);
+}
+
+/* A pop: the page below shows its own flags again. */
+static void test_pop(Pkg *p)
+{
+    open_pages(p);
+    push(&page[0]);
+    /* The activation that follows a push asks nothing again. */
+    asked = 0;
+    rvx_rows_shown(&page[0]);
+    assert(asked == 0);
+    push(&page[1]);
+    pop();
+    assert(rvx_top == &page[0] && gray(PAGES, 0) && !gray(PAGES, 1));
+    assert(rvx_rows_inert(&page[0], 0) && !rvx_rows_inert(&page[0], 1));
+    asked = 0;
+    rvx_rows_shown(&page[0]);
+    assert(asked == 0);
+    /* The list below may activate while the one popping is still open and
+     * closing; the closing one is passed over. */
+    push(&page[1]);
+    page[1].leaving = 1;
+    rvx_rows_shown(&page[0]);
+    assert(gray(PAGES, 0) && !gray(PAGES, 1));
+    page[1].leaving = 0;
+    rvx_top = &page[0];
+    /* Another screen between two pages: its own activation leaves the
+     * flags alone, and the page below takes them back when it shows. */
+    push(&other_screen);
+    push(&page[2]);
+    assert(gray(PAGES, 2) && !gray(PAGES, 0));
+    pop();
+    assert(rvx_top == &other_screen && gray(PAGES, 2));
+    pop();
+    assert(rvx_top == &page[0] && gray(PAGES, 0) && !gray(PAGES, 2));
+    close_pages(p);
+}
+
+/* Another extension's row in a list with flags, shown and hidden by its own
+ * setting while the list is open: the flags past it move with it. */
+static void test_hosted(Pkg *p)
+{
+    static struct named_screen named = {.s = {.id = 0x71000500}};
+    static struct named_screen elsewhere = {.s = {.id = 0x71000600}};
+    struct row rows[DECLARED] = {0};
+    struct screen d = {.id = "host", .kind = RV_SCREEN_KIND_LIST};
+    struct frame f = {.ctx = {.self = p}, .screen = &d, .native = &named.s};
+    const u32 table = 0x71000503;
+    strcpy(named.s.name, "host");
+    named.s.owner = p;
+    d.list.rows = rows;
+    d.list.count = DECLARED;
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "host", flags) == RV_OK);
+    memset(types, 0, sizeof types);
+    memset(answers, 0, sizeof answers);
+    answers[1] = answers[3] = IPODBT_ROW_GRAYED;
+    shown = DECLARED;
+    for (u32 i = 0; i < DECLARED; i++)
+        visible[i] = (int)i;
+    rvx_top = NULL;
+    push(&f);
+    assert(!gray(table, 0) && gray(table, 1) && !gray(table, 2) && gray(table, 3));
+    /* A guest row shows after Row 0. */
+    shown = DECLARED + 1;
+    visible[0] = 0, visible[1] = -1;
+    for (u32 i = 1; i < DECLARED; i++)
+        visible[i + 1] = (int)i;
+    rvx_rows_changed(&named.s);
+    assert(!gray(table, 0) && !gray(table, 1) && gray(table, 2) && !gray(table, 3));
+    assert(gray(table, 4) && !gray(table, 5));
+    assert(!rvx_rows_inert(&f, 1) && rvx_rows_inert(&f, 2));
+    /* And hides again. */
+    shown = DECLARED;
+    for (u32 i = 0; i < DECLARED; i++)
+        visible[i] = (int)i;
+    rvx_rows_changed(&named.s);
+    assert(gray(table, 1) && !gray(table, 2) && gray(table, 3));
+    /* A screen no frame shows, and none at all, ask nothing. */
+    asked = 0;
+    rvx_rows_changed(&elsewhere.s);
+    rvx_rows_changed(NULL);
+    rvx_top = NULL;
+    rvx_rows_changed(&named.s);
+    assert(asked == 0);
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "host", NULL) == RV_OK);
+}
+
 static void test_dynamic(Pkg *p)
 {
     static struct named_screen named = {.s = {.id = 0x71000200}};
@@ -282,6 +469,9 @@ int main(void)
     Pkg *p = package();
     test_registration(p);
     test_list(p);
+    test_refresh(p);
+    test_pop(p);
+    test_hosted(p);
     test_dynamic(p);
     return 0;
 }

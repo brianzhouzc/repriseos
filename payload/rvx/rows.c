@@ -3,8 +3,12 @@
  * an extension registers a callback that flags the rows of one of its list
  * screens, and the core keeps the flags of each such screen's visible rows for
  * the patches on Apple's lists (payload/menu_rows.c). The callback is asked
- * when the screen is prepared for a push and at each rv_ui_refresh, never
- * while a list draws. */
+ * when the screen is prepared for a push, at each rv_ui_refresh, when a list
+ * shows again after the flags were asked for another frame of its screen, and
+ * when a hosted row in it is shown or hidden; never while a list draws.
+ *
+ * Every frame of one screen shares its record and ids, so the list reads the
+ * screen's top frame (rvx_owner_of), and the flags are that frame's. */
 #include "screen.h"
 #include "native_ui.h"
 #include "cfw.h"
@@ -33,6 +37,9 @@ struct rows {
     u32 (*flags)(const struct context *, u32);
     /* The screen's record once it was prepared; it stays for the boot. */
     const struct core_screen *screen;
+    /* The frame the flags were last asked for. Compared, never read: it may
+     * have closed since. */
+    const struct frame *frame;
     u32 count;      /* visible rows in `cached` */
     uint8_t active; /* 0 for a list longer than CFW_ROWS_MAX: Apple's code */
     uint8_t cached[CFW_ROWS_MAX];
@@ -138,6 +145,20 @@ u32 rvx_rows_ask(const struct core_screen *s, u32 row)
     return r && r->flags ? ask(r, &ctx, row) : 0;
 }
 
+/* The frame of `f`'s screen that the list reads: the topmost open one that is
+ * not closing, or `f` while it is being pushed and not open yet. */
+static struct frame *top_of(struct frame *f)
+{
+    struct frame *top = f;
+    for (struct frame *g = rvx_top; g; g = g->parent) {
+        if (g == f)
+            return top;
+        if (top == f && g->native == f->native && !g->leaving)
+            top = g;
+    }
+    return f;
+}
+
 void rvx_rows_update(struct frame *f, const struct context *base)
 {
     const struct screen *d = f->screen;
@@ -147,10 +168,20 @@ void rvx_rows_update(struct frame *f, const struct context *base)
     struct rows *r = *find(f->ctx.self, d->id);
     if (!r)
         return;
+    /* A frame under another of its screen asks for that one, whose rows the
+     * list shows. rv_ui_refresh asks each frame's `available` in turn, so the
+     * last ask follows the rows the last `available` left shown. */
+    struct frame *top = top_of(f);
+    if (top != f) {
+        f = top;
+        base = &top->ctx;
+        d = top->screen;
+    }
     const struct core_screen *s = f->native;
     int list = d->kind == RV_SCREEN_KIND_LIST;
     u32 count = rvx_row_count(f) + (list ? rvx_guest_count(s) : 0);
     r->screen = s;
+    r->frame = f;
     r->active = count <= CFW_ROWS_MAX;
     if (!r->active) {
         r->count = 0;
@@ -186,6 +217,22 @@ void rvx_rows_update(struct frame *f, const struct context *base)
         r->cached[i] = (uint8_t)flags;
     }
     r->count = count;
+}
+
+void rvx_rows_shown(struct frame *f)
+{
+    const struct rows *r = f->native ? rvx_rows_of(f->native) : NULL;
+    if (r && r->frame != f)
+        rvx_rows_update(f, &f->ctx);
+}
+
+void rvx_rows_changed(const struct core_screen *s)
+{
+    for (struct frame *f = rvx_top; s && f; f = f->parent)
+        if (f->native == s && !f->leaving) {
+            rvx_rows_update(f, &f->ctx);
+            return;
+        }
 }
 
 int rvx_rows_inert(const struct frame *f, u32 position)

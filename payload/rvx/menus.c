@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "native_ui.h"
+#include "rows.h"
 #include "runtime.h"
 #include "osos.h"
 #include "cfw.h"
@@ -1119,6 +1120,9 @@ void rvx_setting_updated(Pkg *p, uint16_t key)
                 if (i->host_row) {
                     ((u32 *)i->host_row)[0x64 / 4] = visible;
                     built = 1;
+                    /* The host's row flags count its guests (rows.c): asked
+                     * again before the list rebuilds. */
+                    rvx_rows_changed(rvx_native_find(i->host, i->host_screen));
                 }
                 if (built)
                     notify_item(i->item);

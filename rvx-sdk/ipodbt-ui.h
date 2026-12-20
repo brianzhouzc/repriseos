@@ -37,8 +37,13 @@ enum {
  * id) with `flags`, NULL to stop; one callback per screen, a second replaces
  * the first. Register before the screen is first pushed, from the module
  * entry. The core asks the callback for each visible row when the screen is
- * pushed and at each rv_ui_refresh that reads the screen, never while the list
- * draws. `row` is the declared row's index in a list (ctx->row is the same),
+ * pushed, at each rv_ui_refresh that reads the screen, when a list shows again
+ * after the flags were asked for another frame of its screen, and when a row
+ * another extension hosts in a list is shown or hidden; never while the list
+ * draws. A screen open more than once (pushed again with another `arg`) shows
+ * the rows of its frame on top, and the flags are that frame's: the callback
+ * gets that frame's context, also at a refresh that reads a frame below it.
+ * `row` is the declared row's index in a list (ctx->row is the same),
  * the row's index in a dynamic list. A hosted row or a stock Settings row is
  * never asked, and a screen with more than 128 visible rows has no flags.
  *
