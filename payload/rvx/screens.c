@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "native_ui.h"
 #include "push.h"
+#include "rows.h"
 #include "cfw.h"
 #include "osos.h"
 #include "patch.h"
@@ -169,13 +170,17 @@ static void select_row(struct frame *f, u32 row)
 }
 
 /* A list that shows again takes the row ui_select asked for while it was
- * covered; the stock activation restores its saved row first. */
+ * covered; the stock activation restores its saved row first. Before that,
+ * its row flags follow it when they were another frame's of its screen
+ * (rows.c), so the highlight it restores and the rows it draws see its own. */
 static PATCH_ARM u32 activate(void *controller, u32 entering)
 {
     struct frame *f = lookup(controller);
     typedef u32 (*Activate)(void *, u32);
     Activate stock =
         f ? (Activate)f->native_methods[ScreenController_activate_method / 4] : NULL;
+    if (f)
+        rvx_rows_shown(f);
     u32 result = stock ? stock(controller, entering) : 0;
     f = f ? lookup(controller) : NULL;
     if (f && f->select_pending) {

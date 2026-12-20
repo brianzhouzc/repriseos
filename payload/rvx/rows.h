@@ -8,8 +8,18 @@ struct core_screen;
 
 /* Asks the flags of the visible rows of list frame `f` again, with `ctx` as
  * the context the callback gets (its row set per row); nothing for a screen
- * without flags. */
+ * without flags. For a frame under another open frame of its screen, the
+ * flags are asked for that one, with its own context: the list shows its
+ * rows (rvx_owner_of). */
 void rvx_rows_update(struct frame *f, const struct context *ctx);
+/* List frame `f` shows again, as the one above it closes: asks its flags,
+ * for `f` itself even while frames above it are still open, when they were
+ * last asked for another frame of its screen. */
+void rvx_rows_shown(struct frame *f);
+/* The rows of list screen `s` changed without a refresh (a hosted row was
+ * shown or hidden, or made at the list's first build): asks the flags of its
+ * open frame again. Nothing for NULL or a screen no frame shows. */
+void rvx_rows_changed(const struct core_screen *s);
 /* The flags of visible row `position` of the list showing ITEM table `table`,
  * 0 past its rows; -1 for a table no screen with flags shows. */
 int rvx_rows_flags(u32 table, u32 position);

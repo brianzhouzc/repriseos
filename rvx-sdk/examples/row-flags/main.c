@@ -2,9 +2,11 @@
 
 /* Row flags of the iPodBT fork's library ipodbt-ui (ipodbt-ui.h), for the
  * emulator and the iPod: grayed rows, two-row entries and compact rows with a
- * value and an arrow, on a list and a dynamic list, and a page with nothing to
- * select. On a core without the library every row is an ordinary row. A
- * dynamic list's title names the last row Select reached. */
+ * value and an arrow, on a list and a dynamic list, a page with nothing to
+ * select, and pages of one screen open at once. On a core without the library
+ * every row is an ordinary row. A dynamic list's title names the last row
+ * Select reached. The example row-flags-guest hosts two rows in the list,
+ * after Action. */
 
 #include "rv_api.h"
 #include "rv_menus.h"
@@ -35,7 +37,7 @@ static void hide_confirm(const struct rv_context *ctx)
 }
 
 static const struct rv_row rows[] = {
-    RV_ROW_ACTION(RV_TEXT(action), nothing),
+    RV_ROW_ACTION(RV_TEXT(action), nothing, .id = "action"),
     RV_ROW_SETTING(RV_TEXT(grayed_info), GRAY),
     RV_ROW_ACTION(RV_TEXT(toggled), nothing),
     RV_ROW_SETTING(RV_TEXT(device), GRAY),
@@ -47,6 +49,7 @@ static const struct rv_row rows[] = {
     RV_ROW_PUSH(RV_TEXT(dynamic), "dynamic"),
     RV_ROW_PUSH(RV_TEXT(below), "below"),
     RV_ROW_PUSH(RV_TEXT(info), "info"),
+    RV_ROW_PUSH(RV_TEXT(pages), "pages"),
 };
 
 static int row_shown(const struct rv_context *ctx, uint32_t row)
@@ -150,6 +153,59 @@ static uint32_t all_grayed(const struct rv_context *ctx, uint32_t row)
     return IPODBT_ROW_GRAYED;
 }
 
+/* Pages of one screen, each pushed from the one before with its arg + 1, as
+ * a folder pushes itself. Page n grays Row n: after Refresh the page on top
+ * still grays its own row, and after Menu the page below grays its own. */
+enum { PAGES = 3, NEXT_PAGE = PAGES, REFRESH, PAGE_ROWS };
+
+static uint32_t page_of(const struct rv_context *ctx)
+{
+    return (uint32_t)(uintptr_t)ctx->arg;
+}
+
+static uint32_t page_count(const struct rv_context *ctx)
+{
+    (void)ctx;
+    return PAGE_ROWS;
+}
+
+static const char *page_row(const struct rv_context *ctx, uint32_t index,
+                            const char **value)
+{
+    static char label[16];
+    (void)value;
+    if (index == NEXT_PAGE)
+        return rv_text(ctx->self, RV_TEXT(next_page));
+    if (index == REFRESH)
+        return rv_text(ctx->self, RV_TEXT(refresh));
+    rv_format(label, sizeof label, "Row %u", (unsigned)index);
+    return label;
+}
+
+static const char *page_title(const struct rv_context *ctx)
+{
+    static char title[16];
+    rv_format(title, sizeof title, "Page %u", (unsigned)page_of(ctx));
+    return title;
+}
+
+static int page_chosen(const struct rv_context *ctx, uint32_t index)
+{
+    if (index == NEXT_PAGE && page_of(ctx) + 1 < PAGES)
+        rv_ui_push(ctx->self, "pages", (void *)(uintptr_t)(page_of(ctx) + 1));
+    else if (index == REFRESH)
+        rv_ui_refresh(ctx->self, NULL);
+    return 0;
+}
+
+/* The last page has no next page: its Next Page row is gray too. */
+static uint32_t page_flags(const struct rv_context *ctx, uint32_t row)
+{
+    return row == page_of(ctx) || (row == NEXT_PAGE && page_of(ctx) + 1 == PAGES)
+               ? IPODBT_ROW_GRAYED
+               : 0;
+}
+
 static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(GRAY, RV_TEXT(toggle), 1),
     RV_SETTING_INT(CHOSEN, RV_TEXT(dynamic), 0, 0, DYNAMIC_ROWS),
@@ -172,6 +228,9 @@ static const struct rv_screen screens[] = {
                            .dynamic.detail = RV_DETAIL_BELOW, .layout = RV_LAYOUT_FULL),
     RV_SCREEN_DYNAMIC_LIST("info", RV_TEXT(info), info_count, info_row,
                            .dynamic.select = chosen, .layout = RV_LAYOUT_FULL),
+    RV_SCREEN_DYNAMIC_LIST("pages", RV_TEXT(pages), page_count, page_row,
+                           .dynamic.select = page_chosen, .title_text = page_title,
+                           .layout = RV_LAYOUT_FULL),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -193,5 +252,6 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "dynamic", dynamic_flags);
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "below", dynamic_flags);
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "info", all_grayed);
+    RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "pages", page_flags);
     return &extension;
 }
