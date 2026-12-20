@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# CI for the iPodBT fork's branch, ipodbt (brianzhouzc/repriseos). It runs on
+# a pull request into ipodbt and on a push to ipodbt, and does what upstream's
+# firmware.yml does for a pull request: ruff and rustfmt; the host tests
+# (patching/tests with its native fixtures, tools/tests, usb-helper, eapp-sdk
+# and nes); the Rust host tools' tests; the Classic bundle's release build with
+# the ARM compiler; and every RVX SDK example built against the release SDK,
+# then upstream's ARM-to-Thumb call check.
+#
+# It needs no Apple firmware and nothing read from an iPod, and it publishes
+# nothing: no release, no signing, no catalog check. The bundle and the SDK are
+# kept as the run's artifact.
+#
+# The ARM compiler is Rockbox's arm-elf-eabi GCC 9.5.0, the only one the build
+# accepts, built by the rockboxdev.sh of the Rockbox commit dependencies.lock
+# pins. Its sources are fetched first by .github/ipodbt/fetch_toolchain_sources.sh,
+# from several mirrors and checked by SHA-256, and the compiler is cached. A run
+# on ipodbt saves the cache where every pull request into ipodbt can restore it.
+#
+# Upstream's firmware.yml runs only in RepriseOS/repriseos: in the fork it
+# would build everything a second time on each pull request and try to sign and
+# draft a release on each v* tag.
+
+name: ipodbt
+
+on:
+  pull_request:
+    branches: [ipodbt]
+  push:
+    branches: [ipodbt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipodbt-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # -eo pipefail, so a step that pipes into tee fails when its command does
+    shell: bash
+
+jobs:
+  build:
+    name: Host tests and ARM build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CROSS_COMPILE: ${{ github.workspace }}/toolchains/rockbox-arm/bin/arm-elf-eabi-
+      CARGO_BUILD_JOBS: '8'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libtool-bin autoconf automake libusb-1.0-0-dev pkg-config
+          rustup toolchain install 1.96.0 --profile minimal --component rustfmt
+          rustup default 1.96.0
+          python -m pip install ruff==0.12.12
+          python tools/setup.py
+          python tools/setup.py --check
+      - name: Check formatting and lint
+        run: |
+          ruff check .
+          ruff format --check .
+          cargo fmt --manifest-path host/Cargo.toml --all -- --check
+      - name: Test Python and native contracts
+        # patching/tests skips its native fixtures (menu_rows, rvx_rows, fonts
+        # and the rest) when there is no cc, so a skip here fails the step.
+        # Only unittest's summary line is read: it counts every skip, and the
+        # fixtures' own output may use the word. A failing run stops at the
+        # pipe, so the summary line here always starts with OK
+        run: |
+          command -v cc
+          python -m unittest discover -s patching/tests -v 2>&1 | tee "$RUNNER_TEMP/patching.log"
+          if grep -nE '^OK \(.*skipped=[0-9]+' "$RUNNER_TEMP/patching.log"; then
+            echo "::error::patching/tests skipped a test"
+            exit 1
+          fi
+          python -m unittest discover -s tools/tests
+          python -m unittest discover -s usb-helper/tests -p '*test.py'
+          python eapp-sdk/tests/run.py
+          python nes/setup.py
+          python nes/tests/run.py
+      - name: Restore the ARM compiler
+        id: toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchains/rockbox-arm
+          key: ipodbt-arm-gcc-9.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('dependencies.lock', '.github/ipodbt/fetch_toolchain_sources.sh') }}
+      - name: Fetch the ARM compiler's sources
+        # Into the directory rockboxdev.sh downloads to, from several mirrors
+        # and checked by SHA-256: rockboxdev.sh itself tries one mirror and
+        # checks nothing
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: bash .github/ipodbt/fetch_toolchain_sources.sh "$RUNNER_TEMP/rockbox-toolchain-download"
+      - name: Build the ARM compiler
+        # About half an hour. rockboxdev.sh downloading a file means a source
+        # the step above did not check; and when it cannot build, it can stop
+        # with status 0, so the compiler's version is checked too
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/toolchains"
+          vendor/rockbox/tools/rockboxdev.sh --target=a \
+            --prefix="$GITHUB_WORKSPACE/toolchains/rockbox-arm" \
+            --builddir="$RUNNER_TEMP/rockbox-toolchain-build" \
+            --dlwhere="$RUNNER_TEMP/rockbox-toolchain-download" --makeflags=-j8 \
+            2>&1 | tee "$RUNNER_TEMP/toolchain.log"
+          if grep -n 'ROCKBOXDEV: Downloading' "$RUNNER_TEMP/toolchain.log"; then
+            echo "::error::rockboxdev.sh downloaded a file fetch_toolchain_sources.sh does not list"
+            exit 1
+          fi
+          test "$("${CROSS_COMPILE}gcc" -dumpfullversion)" = 9.5.0
+      - name: Keep the ARM compiler
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchains/rockbox-arm
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+      - name: Test Rust host tools
+        run: cargo test --locked --manifest-path host/Cargo.toml -j 8
+      - name: Build Classic bundle
+        # Untagged, so its version names the commit. It builds the OSOS
+        # recipe as tools/build.py osos-recipe does, with that target's checks
+        run: python tools/release.py
+      - name: Build the SDK examples with the release SDK
+        # Every example, not only hello as upstream builds: row-flags uses
+        # ipodbt-ui.h. Then upstream's ARM-to-Thumb call check
+        run: |
+          archive=(build/releases/repriseos-rvx-sdk-*.tar.gz)
+          test "${#archive[@]}" -eq 1
+          sdk="$RUNNER_TEMP/rvx-sdk"
+          mkdir "$sdk"
+          tar -xzf "${archive[0]}" --strip-components=1 -C "$sdk"
+          for example in "$sdk"/examples/*/; do
+            echo "::group::$(basename "$example")"
+            make -j8 -C "$example" all SDK="$sdk" PYTHON=python3
+            echo "::endgroup::"
+          done
+          python tools/tests/rvx_veneer.py "$sdk"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: repriseos-ipodbt
+          path: build/releases/
+          if-no-files-found: error
+          retention-days: 14

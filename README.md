@@ -117,6 +117,21 @@ Local ZIPs use compatibility and hash checks. Downloaded releases use signed man
 personalized companion between devices. Resources currently come from the
 installed Apple resource partition; dedicated resources are deferred.
 
+## CI on the ipodbt fork
+
+This fork, [brianzhouzc/repriseos](https://github.com/brianzhouzc/repriseos),
+carries iPodBT's changes on the branch `ipodbt`. Its
+[workflow](.github/workflows/ipodbt.yml) runs on each pull request into
+`ipodbt` and each push to `ipodbt`. It runs ruff and rustfmt; the host tests
+(`patching/tests` with its native fixtures, where a skipped test fails the run,
+`tools/tests`, and the usb-helper, eapp-sdk and nes tests); `cargo test`;
+`tools/release.py` with Rockbox's ARM GCC 9.5.0; and every RVX SDK example,
+built against the release SDK. It needs no Apple firmware and publishes
+nothing: the bundle is kept as the run's artifact for 14 days. The compiler is
+built from sources checked by SHA-256
+([fetch_toolchain_sources.sh](.github/ipodbt/fetch_toolchain_sources.sh)) and
+cached. Upstream's `firmware.yml` runs only in RepriseOS/repriseos.
+
 ## Ghidra
 
 Ghidra tooling requires 12.1.4 and JDK 21+;
