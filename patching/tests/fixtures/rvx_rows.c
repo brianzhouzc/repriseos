@@ -325,7 +325,9 @@ static void test_refresh(Pkg *p)
     close_pages(p);
 }
 
-/* A pop: the page below shows its own flags again. */
+/* A pop: the page below shows its own flags again. The order of Apple's
+ * deactivation of the page above, the activation of the page below and the
+ * destroy of the page above is not measured, so each order is tried. */
 static void test_pop(Pkg *p)
 {
     open_pages(p);
@@ -334,6 +336,7 @@ static void test_pop(Pkg *p)
     asked = 0;
     rvx_rows_shown(&page[0]);
     assert(asked == 0);
+    /* Page 1 closes, then page 0 activates. */
     push(&page[1]);
     pop();
     assert(rvx_top == &page[0] && gray(PAGES, 0) && !gray(PAGES, 1));
@@ -341,13 +344,35 @@ static void test_pop(Pkg *p)
     asked = 0;
     rvx_rows_shown(&page[0]);
     assert(asked == 0);
-    /* The list below may activate while the one popping is still open and
-     * closing; the closing one is passed over. */
+    /* The same after a refresh, which left page 1's flags. */
     push(&page[1]);
-    page[1].leaving = 1;
-    rvx_rows_shown(&page[0]);
+    refresh();
+    pop();
     assert(gray(PAGES, 0) && !gray(PAGES, 1));
-    page[1].leaving = 0;
+    /* Page 0 activates while page 1 is still open, not closing yet and then
+     * closing. Until page 1 is destroyed, a refresh and a hosted row shown
+     * pass over it. */
+    for (uint8_t closing = 0; closing < 2; closing++) {
+        push(&page[1]);
+        page[1].leaving = closing;
+        rvx_rows_shown(&page[0]);
+        assert(gray(PAGES, 0) && !gray(PAGES, 1));
+        page[1].leaving = 1;
+        refresh();
+        assert(gray(PAGES, 0) && !gray(PAGES, 1));
+        rvx_rows_changed(&pages.s);
+        assert(gray(PAGES, 0) && !gray(PAGES, 1));
+        page[1].leaving = 0;
+        rvx_top = &page[0];
+    }
+    /* Two pages close at once, as a pop to a screen does: page 2 closing,
+     * page 1 under it and not. */
+    push(&page[1]);
+    push(&page[2]);
+    page[2].leaving = 1;
+    rvx_rows_shown(&page[0]);
+    assert(gray(PAGES, 0) && !gray(PAGES, 1) && !gray(PAGES, 2));
+    page[2].leaving = 0;
     rvx_top = &page[0];
     /* Another screen between two pages: its own activation leaves the
      * flags alone, and the page below takes them back when it shows. */

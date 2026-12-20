@@ -12,8 +12,9 @@ struct core_screen;
  * flags are asked for that one, with its own context: the list shows its
  * rows (rvx_owner_of). */
 void rvx_rows_update(struct frame *f, const struct context *ctx);
-/* List frame `f` shows again, as the one above it closes: asks its flags
- * when they were last asked for another frame of its screen. */
+/* List frame `f` shows again, as the one above it closes: asks its flags,
+ * for `f` itself even while frames above it are still open, when they were
+ * last asked for another frame of its screen. */
 void rvx_rows_shown(struct frame *f);
 /* The rows of list screen `s` changed without a refresh (a hosted row was
  * shown or hidden): asks the flags of its open frame again. Nothing for NULL

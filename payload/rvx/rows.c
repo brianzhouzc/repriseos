@@ -159,24 +159,21 @@ static struct frame *top_of(struct frame *f)
     return f;
 }
 
-void rvx_rows_update(struct frame *f, const struct context *base)
+/* The registration of list frame `f`'s screen, NULL for none. */
+static struct rows *registration(const struct frame *f)
 {
     const struct screen *d = f->screen;
     if (!registered || !f->native || !d->id ||
         (d->kind != RV_SCREEN_KIND_LIST && d->kind != RV_SCREEN_KIND_DYNAMIC_LIST))
-        return;
-    struct rows *r = *find(f->ctx.self, d->id);
-    if (!r)
-        return;
-    /* A frame under another of its screen asks for that one, whose rows the
-     * list shows. rv_ui_refresh asks each frame's `available` in turn, so the
-     * last ask follows the rows the last `available` left shown. */
-    struct frame *top = top_of(f);
-    if (top != f) {
-        f = top;
-        base = &top->ctx;
-        d = top->screen;
-    }
+        return NULL;
+    return *find(f->ctx.self, d->id);
+}
+
+/* Asks `r`'s callback for the visible rows of list frame `f`, with `base` as
+ * the context (its row set per row). */
+static void fill(struct rows *r, struct frame *f, const struct context *base)
+{
+    const struct screen *d = f->screen;
     const struct core_screen *s = f->native;
     int list = d->kind == RV_SCREEN_KIND_LIST;
     u32 count = rvx_row_count(f) + (list ? rvx_guest_count(s) : 0);
@@ -219,11 +216,27 @@ void rvx_rows_update(struct frame *f, const struct context *base)
     r->count = count;
 }
 
+void rvx_rows_update(struct frame *f, const struct context *base)
+{
+    struct rows *r = registration(f);
+    if (!r)
+        return;
+    /* A frame under another of its screen asks for that one, whose rows the
+     * list shows. rv_ui_refresh asks each frame's `available` in turn, so the
+     * last ask follows the rows the last `available` left shown. */
+    struct frame *top = top_of(f);
+    fill(r, top, top == f ? base : &top->ctx);
+}
+
 void rvx_rows_shown(struct frame *f)
 {
-    const struct rows *r = f->native ? rvx_rows_of(f->native) : NULL;
+    struct rows *r = registration(f);
+    /* The frame that activates is the one the list shows once the pop is
+     * over, whether or not the frames above it are closing yet: the order of
+     * Apple's deactivation, activation and destroy is not measured, so the
+     * ask is for `f` itself. */
     if (r && r->frame != f)
-        rvx_rows_update(f, &f->ctx);
+        fill(r, f, &f->ctx);
 }
 
 void rvx_rows_changed(const struct core_screen *s)
