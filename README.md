@@ -130,9 +130,7 @@ built against the release SDK. It needs no Apple firmware and publishes
 nothing: the bundle is kept as the run's artifact for 14 days. The compiler is
 built from sources checked by SHA-256
 ([fetch_toolchain_sources.sh](.github/ipodbt/fetch_toolchain_sources.sh)) and
-cached. Upstream's `firmware.yml` runs only in RepriseOS/repriseos. GitHub
-runs no workflow in a forked repository until its owner enables them in the
-repository's Actions tab.
+cached. Upstream's `firmware.yml` runs only in RepriseOS/repriseos.
 
 ## Ghidra
 
