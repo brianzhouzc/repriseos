@@ -815,10 +815,14 @@ void cfw_rvx_register_ui(void *bank)
 
 /* Appends the guests that follow `item`, a declared row of an extension's list
  * whose table Apple is building. A guest's row is made on the first build: a
- * copy of the Legal row, or of Sound Check's for a row with a value. */
+ * copy of the Legal row, or of Sound Check's for a row with a value. The
+ * build follows the push, whose row flags counted no guest without a row,
+ * so a row made here asks them again. They read the declared rows from the
+ * screen's own ITEM table, not from Apple's list being built. */
 static void host_rows(void *list, u32 table, u32 item, u32 metadata)
 {
     const struct core_screen *s = rvx_native_table_screen(table);
+    int made = 0;
     if (!s)
         return;
     for (struct installed *i = installed; i; i = i->next) {
@@ -839,9 +843,12 @@ static void host_rows(void *list, u32 table, u32 item, u32 metadata)
             words[MenuRow_visible / 4] = setting_on(i);
             copy[MenuRow_title_from_model] = 1;
             i->host_row = copy;
+            made = 1;
         }
         osos_resource_block_append(list, i->host_row, ROW_BYTES, metadata);
     }
+    if (made)
+        rvx_rows_changed(s);
 }
 
 void cfw_rvx_menu_row(void *list, u32 table, u32 item, const void *row, u32 bytes,

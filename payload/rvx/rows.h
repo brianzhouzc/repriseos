@@ -17,8 +17,8 @@ void rvx_rows_update(struct frame *f, const struct context *ctx);
  * last asked for another frame of its screen. */
 void rvx_rows_shown(struct frame *f);
 /* The rows of list screen `s` changed without a refresh (a hosted row was
- * shown or hidden): asks the flags of its open frame again. Nothing for NULL
- * or a screen no frame shows. */
+ * shown or hidden, or made at the list's first build): asks the flags of its
+ * open frame again. Nothing for NULL or a screen no frame shows. */
 void rvx_rows_changed(const struct core_screen *s);
 /* The flags of visible row `position` of the list showing ITEM table `table`,
  * 0 past its rows; -1 for a table no screen with flags shows. */

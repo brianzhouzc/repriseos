@@ -5,7 +5,7 @@
  * the patches on Apple's lists (payload/menu_rows.c). The callback is asked
  * when the screen is prepared for a push, at each rv_ui_refresh, when a list
  * shows again after the flags were asked for another frame of its screen, and
- * when a hosted row in it is shown or hidden; never while a list draws.
+ * when a hosted row in it is made, shown or hidden; never while a list draws.
  *
  * Every frame of one screen shares its record and ids, so the list reads the
  * screen's top frame (rvx_owner_of), and the flags are that frame's. */
