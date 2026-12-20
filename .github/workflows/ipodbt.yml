@@ -75,11 +75,14 @@ jobs:
           cargo fmt --manifest-path host/Cargo.toml --all -- --check
       - name: Test Python and native contracts
         # patching/tests skips its native fixtures (menu_rows, rvx_rows, fonts
-        # and the rest) when there is no cc, so a skip here fails the step
+        # and the rest) when there is no cc, so a skip here fails the step.
+        # Only unittest's summary line is read: it counts every skip, and the
+        # fixtures' own output may use the word. A failing run stops at the
+        # pipe, so the summary line here always starts with OK
         run: |
           command -v cc
           python -m unittest discover -s patching/tests -v 2>&1 | tee "$RUNNER_TEMP/patching.log"
-          if grep -n 'skipped' "$RUNNER_TEMP/patching.log"; then
+          if grep -nE '^OK \(.*skipped=[0-9]+' "$RUNNER_TEMP/patching.log"; then
             echo "::error::patching/tests skipped a test"
             exit 1
           fi
