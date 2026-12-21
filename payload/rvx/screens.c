@@ -171,8 +171,9 @@ static void select_row(struct frame *f, u32 row)
 
 /* A list that shows again takes the row ui_select asked for while it was
  * covered; the stock activation restores its saved row first. Before that,
- * its row flags follow it when they were another frame's of its screen
- * (rows.c), so the highlight it restores and the rows it draws see its own. */
+ * its `available` and row flags follow it when they were another frame's of
+ * its screen (rows.c), so the highlight it restores and the rows it draws see
+ * its own. */
 static PATCH_ARM u32 activate(void *controller, u32 entering)
 {
     struct frame *f = lookup(controller);
@@ -297,6 +298,9 @@ static int present(struct frame *f, void *parent)
     }
     if (!c) {
         rvx_top = f->parent;
+        /* The prepare asked `f`'s `available` and row flags into the table
+         * its screen shares: they go back to the frame that shows it. */
+        rvx_rows_changed(f->native);
         rvx_clear_bitmaps(f);
         osos_import_free(f);
         return NO_MEMORY;

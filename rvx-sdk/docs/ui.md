@@ -55,7 +55,7 @@ Each `rv_pane` of `RV_SCREEN_LIST_PANES` gives the caption and icon shown while 
 | Screen field | |
 |---|---|
 | `.layout` | `RV_LAYOUT_FULL` or `RV_LAYOUT_SPLIT` for a list kind; `RV_LAYOUT_AUTO` follows the screen it opens from |
-| `.list.available = fn` | on a list: `fn(ctx, row)` decides whether row `row` of `rows` shows, asked each time the screen opens and on `rv_ui_refresh`; a hidden row keeps its index, pane and `.id`, and rows hosted after it take its place |
+| `.list.available = fn` | on a list: `fn(ctx, row)` decides whether row `row` of `rows` shows, asked each time the screen opens and on `rv_ui_refresh`; a hidden row keeps its index, pane and `.id`, and rows hosted after it take its place. A screen open more than once (pushed again with another `arg`) shows the rows its top frame's answers leave: a refresh asks for that frame only, and a frame below is asked again when it shows |
 | `.transition` | how a slider or canvas opens; see the table below |
 | `.canvas.background` | for a canvas, what shows behind its drawing and the title bar: `RV_BACKGROUND_ROLE(role)`, `RV_BACKGROUND_BITMAP("asset")` or `RV_BACKGROUND_ABOUT`; NULL is `RV_COLOR_BACKGROUND` |
 | `.caption`, `.caption_text`, `.bitmap` | the line of text and the icon beside a list in the split layout; the callback gives the line as it is now |

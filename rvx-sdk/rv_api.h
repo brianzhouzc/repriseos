@@ -473,7 +473,10 @@ struct rv_screen {
             /* Whether row `row` (its index in `rows`) shows, asked each time
              * the screen opens and on rv_ui_refresh; NULL shows every row. A
              * hidden row keeps its index, its pane and its id: rows hosted
-             * after it take its place. */
+             * after it take its place. A screen open more than once (pushed
+             * again with another `arg`) shows the rows its top frame's answers
+             * leave: a refresh asks for that frame only, and a frame below
+             * is asked again when it shows. */
             int (*available)(const struct rv_context *ctx, uint32_t row);
         } list;
         struct {

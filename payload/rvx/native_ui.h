@@ -253,6 +253,10 @@ struct core_screen {
     Pkg *owner;
     uint32_t id, ids, key, kind, built, text_template;
     const struct screen *declaration;
+    /* The frame whose `available` answers the screen's ITEM table holds, and
+     * whose row flags it has (rows.c). Compared, never read: it may have
+     * closed since. */
+    const struct frame *asked;
     char name[];
 };
 

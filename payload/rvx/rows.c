@@ -4,11 +4,14 @@
  * screens, and the core keeps the flags of each such screen's visible rows for
  * the patches on Apple's lists (payload/menu_rows.c). The callback is asked
  * when the screen is prepared for a push, at each rv_ui_refresh, when a list
- * shows again after the flags were asked for another frame of its screen, and
- * when a hosted row in it is made, shown or hidden; never while a list draws.
+ * shows again after the flags were asked for another frame of its screen, when
+ * a push of the screen fails, and when a hosted row in it is made, shown or
+ * hidden; never while a list draws.
  *
- * Every frame of one screen shares its record and ids, so the list reads the
- * screen's top frame (rvx_owner_of), and the flags are that frame's. */
+ * Every frame of one screen shares its record, ids and ITEM table, so the list
+ * reads the screen's top frame (rvx_owner_of). The rows a list's `available`
+ * hides live in that table, so it is asked here too, at the same times, and
+ * the table and the flags are both the top frame's. */
 #include "screen.h"
 #include "native_ui.h"
 #include "cfw.h"
@@ -37,9 +40,6 @@ struct rows {
     u32 (*flags)(const struct context *, u32);
     /* The screen's record once it was prepared; it stays for the boot. */
     const struct core_screen *screen;
-    /* The frame the flags were last asked for. Compared, never read: it may
-     * have closed since. */
-    const struct frame *frame;
     u32 count;      /* visible rows in `cached` */
     uint8_t active; /* 0 for a list longer than CFW_ROWS_MAX: Apple's code */
     uint8_t cached[CFW_ROWS_MAX];
@@ -178,7 +178,6 @@ static void fill(struct rows *r, struct frame *f, const struct context *base)
     int list = d->kind == RV_SCREEN_KIND_LIST;
     u32 count = rvx_row_count(f) + (list ? rvx_guest_count(s) : 0);
     r->screen = s;
-    r->frame = f;
     r->active = count <= CFW_ROWS_MAX;
     if (!r->active) {
         r->count = 0;
@@ -216,34 +215,46 @@ static void fill(struct rows *r, struct frame *f, const struct context *base)
     r->count = count;
 }
 
-void rvx_rows_update(struct frame *f, const struct context *base)
+/* Asks frame `f`'s `available` into its screen's ITEM table (a list's), then
+ * its row flags, with `ctx` as the context (its row set per row). */
+static void follow(struct frame *f, const struct context *ctx)
 {
     struct rows *r = registration(f);
-    if (!r)
-        return;
-    /* A frame under another of its screen asks for that one, whose rows the
-     * list shows. rv_ui_refresh asks each frame's `available` in turn, so the
-     * last ask follows the rows the last `available` left shown. */
-    struct frame *top = top_of(f);
-    fill(r, top, top == f ? base : &top->ctx);
+    core_lists_ask_available(f->native, f->screen, ctx);
+    f->native->asked = f;
+    if (r)
+        fill(r, f, ctx);
+}
+
+void rvx_rows_update(struct frame *f, const struct context *ctx)
+{
+    /* A frame under another of its screen leaves the table and the flags to
+     * that one, whose rows the list shows: rv_ui_refresh asks the frames from
+     * the top down, so that one was asked already. */
+    if (f->native && top_of(f) == f)
+        follow(f, ctx);
 }
 
 void rvx_rows_shown(struct frame *f)
 {
-    struct rows *r = registration(f);
     /* The frame that activates is the one the list shows once the pop is
      * over, whether or not the frames above it are closing yet: the order of
      * Apple's deactivation, activation and destroy is not measured, so the
      * ask is for `f` itself. */
-    if (r && r->frame != f)
-        fill(r, f, &f->ctx);
+    if (f->native && f->native->asked != f)
+        follow(f, &f->ctx);
 }
 
 void rvx_rows_changed(const struct core_screen *s)
 {
     for (struct frame *f = rvx_top; s && f; f = f->parent)
         if (f->native == s && !f->leaving) {
-            rvx_rows_update(f, &f->ctx);
+            struct rows *r = registration(f);
+            /* The table is another frame's after a push that failed. */
+            if (f->native->asked != f)
+                follow(f, &f->ctx);
+            else if (r)
+                fill(r, f, &f->ctx);
             return;
         }
 }

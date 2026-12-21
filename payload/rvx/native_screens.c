@@ -128,11 +128,11 @@ int rvx_prepare_native(struct frame *f, u32 *screen_id, u32 *layout_id)
     }
     relabel(s, d);
     f->native = s;
-    /* The rows the list shows decide where its highlight starts. */
+    /* The rows the list shows decide where its highlight starts: its
+     * `available` and its row flags (rows.c). */
     struct context ctx = f->ctx;
     ctx.controller = ctx.list = NULL;
     ctx.row = -1;
-    core_lists_ask_available(s, d, &ctx);
     rvx_rows_update(f, &ctx);
     *screen_id = split ? core_lists_screen_id(s, 1) : s->id;
     *layout_id = list ? core_lists_initial_layout(s, d, split) : *screen_id + 1;
