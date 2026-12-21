@@ -40,7 +40,8 @@ int rvx_rows_cover(struct frame *f);
 u32 rvx_rows_usable(struct frame *f, u32 row);
 /* The hosted row at visible position `position` of list screen `s` was shown
  * (`shown`) or hidden. Apple's list, its row count changed, put its highlight
- * on its first row on screen (iPodBT #156). When the top frame shows `s`:
+ * on its first row (iPodBT #156). Its rows are counted as Apple's list has
+ * them now (rvx_row_count and rvx_guest_count). When the top frame shows `s`:
  * moves the row it last chose (`selected`) with the rows, and returns where
  * the highlight goes from `highlight`, the position it had before: the row it
  * was on, wherever that row is now. A hidden row's highlight goes to the row

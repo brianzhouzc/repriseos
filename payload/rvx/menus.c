@@ -168,6 +168,15 @@ static int setting_on(const struct installed *i)
     return !i->entry->shown || rvx_get_int(i->pkg, i->entry->shown);
 }
 
+/* Whether hosted row `i`, its copy made, shows in its host list: the copy's
+ * visibility word, which Apple's list reads. It is the setting's, except
+ * while rvx_setting_updated writes the rows of one setting in turn: a row not
+ * written yet still shows as Apple's list has it (iPodBT #156). */
+static int hosted_on(const struct installed *i)
+{
+    return ((const u32 *)i->host_row)[MenuRow_visible / 4] != 0;
+}
+
 /* Whether `i` is hosted by the list screen `s`. */
 static int guest_of(const struct installed *i, const struct core_screen *s)
 {
@@ -259,7 +268,7 @@ const struct installed *rvx_guest_at(const struct core_screen *s,
          * row is not in the table yet. */
         for (const struct installed *i = installed; i; i = i->next)
             if (guest_of(i, s) && i->host_index == *index && i->host_row &&
-                setting_on(i) && position-- == 0)
+                hosted_on(i) && position-- == 0)
                 return i;
     }
     return NULL;
@@ -269,7 +278,7 @@ u32 rvx_guest_count(const struct core_screen *s)
 {
     u32 n = 0;
     for (const struct installed *i = installed; i; i = i->next)
-        n += guest_of(i, s) && i->host_row && setting_on(i);
+        n += guest_of(i, s) && i->host_row && hosted_on(i);
     return n;
 }
 
@@ -1104,7 +1113,7 @@ static int guest_highlighted(Pkg *p)
 }
 
 /* The visible position of hosted row `g` in its host list `s`, counted as if
- * it were shown: the walk of rvx_guest_at. */
+ * it were shown: the walk of rvx_guest_at, over the rows Apple's list has. */
 static u32 guest_position(const struct installed *g, const struct core_screen *s)
 {
     const struct screen *d = g->host_screen;
@@ -1115,7 +1124,7 @@ static u32 guest_position(const struct installed *g, const struct core_screen *s
             if (guest_of(i, s) && i->host_index == index && i->host_row) {
                 if (i == g)
                     return position;
-                position += setting_on(i) != 0;
+                position += hosted_on(i);
             }
     }
     return position;
@@ -1172,9 +1181,11 @@ void rvx_setting_updated(Pkg *p, uint16_t key)
                 if (built)
                     notify_item(i->item);
                 /* The open host list rebuilt with a row more or less, and
-                 * Apple's list put its highlight on its first row on screen
-                 * (MenuView's reload, 0827f3d4): the highlight goes back to
-                 * the row it was on (iPodBT #156). */
+                 * Apple's list put its highlight on its first row (MenuView's
+                 * reload, 0827f3d4): the highlight goes back to the row it
+                 * was on (iPodBT #156). Rows of the same setting later in this
+                 * walk are not written yet: the guests are counted as Apple's
+                 * list has them (hosted_on), each row a step. */
                 if (host) {
                     highlight = rvx_rows_moved(host, guest_position(i, host), (int)visible,
                                                highlight);

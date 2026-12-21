@@ -681,14 +681,13 @@ static void test_hosted(Pkg *p)
     assert(ipodbt_ui_row_flags((rv_extension_handle)p, "host", NULL) == RV_OK);
 }
 
-/* Declared rows 0 to 4, with a guest after declared row `after` while
- * `guest` is 1. */
-static void lay_out(u32 after, int guest)
+/* Declared rows 0 to 4, with `guests` guests after declared row `after`. */
+static void lay_out(u32 after, u32 guests)
 {
     shown = 0;
     for (u32 i = 0; i < DECLARED; i++) {
         visible[shown++] = (int)i;
-        if (i == after && guest)
+        for (u32 g = 0; i == after && g < guests; g++)
             visible[shown++] = -1;
     }
 }
@@ -696,19 +695,19 @@ static void lay_out(u32 after, int guest)
 /* The highlighted position of the open list, as Apple's MenuView keeps it. */
 static int32_t on_screen;
 
-/* The guest after declared row `after`, at visible position `position`, is
- * shown or hidden while its host list `s` is open, as rvx_setting_updated
- * (menus.c) takes it: the highlight is read (-1 under a context menu), the
- * list rebuilds with a row more or less and Apple puts its highlight on its
- * first row on screen (MenuView's reload), then the row it was on is
- * selected again. */
-static void guest_changes(struct named_screen *s, u32 after, int guest, u32 position,
-                          int32_t highlight)
+/* A guest after declared row `after`, at visible position `position`, is
+ * shown or hidden (`on`) while its host list `s` is open, leaving
+ * `guests` there, as rvx_setting_updated (menus.c) takes it: the highlight is
+ * read (-1 under a context menu), the list rebuilds with a row more or less
+ * and Apple puts its highlight on its first row (MenuView's reload), then the
+ * row it was on is selected again. */
+static void guest_changes(struct named_screen *s, u32 after, u32 guests, int on,
+                          u32 position, int32_t highlight)
 {
-    lay_out(after, guest);
+    lay_out(after, guests);
     rvx_rows_changed(&s->s);
     on_screen = 0;
-    highlight = rvx_rows_moved(&s->s, position, guest, highlight);
+    highlight = rvx_rows_moved(&s->s, position, on, highlight);
     if (highlight >= 0)
         on_screen = highlight;
 }
@@ -734,38 +733,52 @@ static void test_moved(Pkg *p)
     push(&f);
     /* On Row 1, above the guest: it stays on Row 1 both ways. */
     on_screen = 1;
-    guest_changes(&named, 1, 0, 2, on_screen);
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
     assert(on_screen == 1);
-    guest_changes(&named, 1, 1, 2, on_screen);
+    guest_changes(&named, 1, 1, 1, 2, on_screen);
     assert(on_screen == 1);
     /* On Row 3, below it: one place up as it goes, one down as it comes. */
     on_screen = 4;
     f.selected = 4;
-    guest_changes(&named, 1, 0, 2, on_screen);
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
     assert(on_screen == 3 && f.selected == 3);
-    guest_changes(&named, 1, 1, 2, on_screen);
+    guest_changes(&named, 1, 1, 1, 2, on_screen);
     assert(on_screen == 4 && f.selected == 4);
     /* On Row 2, in the place the guest comes to: it follows Row 2. */
-    guest_changes(&named, 1, 0, 2, on_screen);
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
     on_screen = 2;
-    guest_changes(&named, 1, 1, 2, on_screen);
+    guest_changes(&named, 1, 1, 1, 2, on_screen);
     assert(on_screen == 3);
     /* On the guest as it hides itself: Row 2, which takes its place. */
     on_screen = 2;
-    guest_changes(&named, 1, 0, 2, on_screen);
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
     assert(on_screen == 2);
     /* The last row, hidden while highlighted: the row above it. */
     lay_out(4, 1);
     rvx_rows_changed(&named.s);
     on_screen = 5;
     f.selected = 5;
-    guest_changes(&named, 4, 0, 5, on_screen);
+    guest_changes(&named, 4, 0, 0, 5, on_screen);
     assert(on_screen == 4 && f.selected == 4);
+    /* Two guests of one setting after Row 0, the highlight on the last row:
+     * menus.c shows or hides them one at a time, each a step, with the rows
+     * counted as Apple's list has them after it. */
+    lay_out(0, 2); /* 0, guest, guest, 1, 2, 3, 4 */
+    rvx_rows_changed(&named.s);
+    on_screen = 6;
+    f.selected = 6;
+    guest_changes(&named, 0, 1, 0, 1, on_screen);
+    assert(on_screen == 5 && f.selected == 5);
+    guest_changes(&named, 0, 0, 0, 1, on_screen);
+    assert(on_screen == 4 && f.selected == 4);
+    guest_changes(&named, 0, 1, 1, 1, on_screen);
+    guest_changes(&named, 0, 2, 1, 2, on_screen);
+    assert(on_screen == 6 && f.selected == 6);
     /* Under a context menu nothing is selected, and the row the list last
      * chose still moves. */
     f.selected = 4;
     on_screen = 0;
-    guest_changes(&named, 1, 1, 2, -1);
+    guest_changes(&named, 1, 1, 1, 2, -1);
     assert(on_screen == 0 && f.selected == 5);
     /* The list of another screen on top, or none: nothing moves. */
     push(&g);

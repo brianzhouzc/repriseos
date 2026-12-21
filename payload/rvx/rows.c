@@ -15,8 +15,8 @@
  * rows and the highlight it drew for one frame of the screen when another
  * shows: screens.c asks here when that happens (rvx_rows_cover,
  * rvx_rows_shown) and where the highlight goes (rvx_rows_usable). When a
- * hosted row comes or goes, Apple's list puts its highlight on its first row
- * on screen: menus.c asks here where the row it was on went (rvx_rows_moved). */
+ * hosted row comes or goes, Apple's list puts its highlight on its first row:
+ * menus.c asks here where the row it was on went (rvx_rows_moved). */
 #include "screen.h"
 #include "native_ui.h"
 #include "cfw.h"
