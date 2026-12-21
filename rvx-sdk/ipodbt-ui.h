@@ -56,6 +56,16 @@ enum {
  * read no more. A dynamic list whose detail is not beside the label has
  * 44-pixel rows: there only GRAYED applies, and its rows keep their type.
  *
+ * A refresh moves no highlight of its own. When it leaves the list's row count
+ * as it was, the highlight stays where it was, on a row the refresh grayed
+ * too: that row then draws with no highlight, Select on it does nothing, and
+ * the next wheel step or Up or Down moves the highlight to a row that can be
+ * used. When a refresh changes the count, Apple's list goes to its first row,
+ * and the core moves the highlight on to the next row below that can be used.
+ * When a hosted row comes or goes, the highlight stays on the row it was on;
+ * when that row is the one that goes, on the row after it, or on the one
+ * above when it was the last.
+ *
  * `flags` must be code of a loaded module; it is dropped when that module
  * unloads. RV_OK; RV_NOT_FOUND to stop a screen without a callback;
  * RV_BAD_ARGUMENT for an empty id or one of 32 characters or more, or a

@@ -118,6 +118,26 @@ The core answers the library id `reprise` itself. List it under `optional`. `rep
 
 The Extension Info extension shows these in Settings > Extensions.
 
+## The `ipodbt-ui` library
+
+The iPodBT fork's core ([brianzhouzc/repriseos](https://github.com/brianzhouzc/repriseos), branch `ipodbt`) also answers the library id `ipodbt-ui` itself. List it under `optional`; `manifest.py` refuses it under `required`. On a core without it, the import is NULL and the rows draw as ordinary rows, so guard every action in C as well. `ipodbt-ui.toml` declares it, and `ipodbt-ui.h` declares its one function and its flags; the header is the full reference.
+
+`ipodbt_ui_row_flags(self, screen, flags)` registers a callback that gives the flags of each row of one of the extension's list or dynamic list screens:
+
+| Flag | The row |
+|---|---|
+| `IPODBT_ROW_GRAYED` | Title and value in gray, no arrow. The wheel and a remote's Up and Down skip it, and Select on it does nothing |
+| `IPODBT_ROW_SUBTITLE` | The second line of the row above it, in Apple's smaller font, under one highlight |
+| `IPODBT_ROW_SUBMENU` | A 24-pixel row with its value beside the label and Apple's submenu arrow |
+
+- The core asks the callback when the screen is pushed, at each `rv_ui_refresh` that reads it, and when a row another extension hosts in the list comes or goes; never while the list draws.
+- GRAYED follows each refresh. A list's declared rows take their type (subtitle or compact) when the list is first built and keep it until the iPod restarts.
+- A screen open more than once takes the flags of the frame on top.
+- A refresh moves no highlight of its own; the header says where the highlight goes.
+- A screen with more than 128 visible rows has no flags.
+
+The examples `row-flags` and `row-flags-guest`, which hosts rows in `row-flags`'s list, show each flag. The fork's CI builds both against the release SDK.
+
 ## Build rules
 
 `rv.mk` builds Thumb with `-mlong-calls -fno-pic -fno-jump-tables`. Modules link no C library beyond `rv_libc.h`. `rv.mk` reads the id, the modules in their order, the listed libraries and the asset files from `manifest.toml`. `rvx-pack` matches each ELF to its module by name. It refuses a relocation other than `R_ARM_ABS32` words and branches within the module. It also refuses relocations outside the text and data sections that `rvx.lds` loads, debug information aside. Calls into firmware must be long calls, because a branch only reaches its target from the address the module was linked at.

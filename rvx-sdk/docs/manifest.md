@@ -4,7 +4,7 @@
 
 | Key | |
 |---|---|
-| `id` | `[a-z][a-z0-9_-]{0,31}`; the file name before `.rvx`; the core stores the extension's settings under it. `reprise`, `core`, `rv` and ids starting with `rv-` or `rv_` are reserved |
+| `id` | `[a-z][a-z0-9_-]{0,31}`; the file name before `.rvx`; the core stores the extension's settings under it. `reprise`, `core`, `rv`, `ipodbt-ui` (the iPodBT fork's library) and ids starting with `rv-` or `rv_` are reserved |
 | `name`, `description` | what Settings > Extensions shows; the description is one plain sentence. A [language file](translations.md) translates both under `["@manifest"]` |
 | `version`, `author`, `license` | shown on the extension's page; `license` is one of `GPL-3.0-only`, `GPL-3.0-or-later`, `GPL-2.0-or-later`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `MPL-2.0`, `0BSD` or `Zlib` |
 | `repository` | an `https://` URL of at most 167 characters where listeners report problems; the crash screen shows it when the extension crashes |
