@@ -17,14 +17,23 @@ struct core_screen;
 void rvx_rows_update(struct frame *f, const struct context *ctx);
 /* List frame `f` shows again, as the one above it closes: asks its
  * `available` and its flags, for `f` itself even while frames above it are
- * still open, when they were last asked for another frame of its screen. */
-void rvx_rows_shown(struct frame *f);
+ * still open, when they were last asked for another frame of its screen.
+ * Returns 1 when it asked: the list then shows another frame's rows. */
+int rvx_rows_shown(struct frame *f);
 /* The rows of list screen `s` changed without a refresh (a hosted row was
  * shown or hidden, or made at the list's first build), or a push of it failed
  * after it was prepared: asks the flags of its open frame again, and its
  * `available` too when they were last asked for another frame. Nothing for
  * NULL or a screen no frame shows. */
 void rvx_rows_changed(const struct core_screen *s);
+/* 1 when another open frame shows list frame `f`'s screen. They share its
+ * ids, and Apple's list keeps the rows and the highlight it drew for one of
+ * them until the model says the rows changed and a row is selected
+ * (iPodBT #139). */
+int rvx_rows_shared(const struct frame *f);
+/* Visible row `row` of list frame `f` when it is there and not grayed or a
+ * subtitle; else its first such row, 0 for none. Where its highlight goes. */
+u32 rvx_rows_usable(struct frame *f, u32 row);
 /* The flags of visible row `position` of the list showing ITEM table `table`,
  * 0 past its rows; -1 for a table no screen with flags shows. */
 int rvx_rows_flags(u32 table, u32 position);

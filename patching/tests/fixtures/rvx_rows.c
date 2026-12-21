@@ -420,6 +420,40 @@ static void test_pop(Pkg *p)
     close_pages(p);
 }
 
+/* What screens.c asks to draw a page pushed over another of its screen, or
+ * shown again after one (iPodBT #139): whether another frame shares the
+ * screen, whether the show asked again, and where the highlight goes. */
+static void test_shared(Pkg *p)
+{
+    open_pages(p);
+    push(&page[0]);
+    assert(!rvx_rows_shared(&page[0]));
+    /* Page 0 grays Row 0: its highlight starts on Row 1. */
+    assert(rvx_rows_usable(&page[0], 0) == 1 && rvx_rows_usable(&page[0], 3) == 3);
+    push(&other_screen);
+    assert(!rvx_rows_shared(&other_screen));
+    push(&page[1]);
+    assert(rvx_rows_shared(&page[1]));
+    /* Page 1 grays Row 1: a highlight there, or past the rows, goes to Row 0. */
+    assert(rvx_rows_usable(&page[1], 0) == 0 && rvx_rows_usable(&page[1], 1) == 0);
+    assert(rvx_rows_usable(&page[1], 4) == 0);
+    /* The pops: the other screen's show asks nothing; page 0's asks again and
+     * says so, once. */
+    rvx_top = &other_screen;
+    assert(rvx_rows_shown(&other_screen) == 0);
+    rvx_top = &page[0];
+    assert(rvx_rows_shown(&page[0]) == 1 && gray(PAGES, 0));
+    assert(rvx_rows_shown(&page[0]) == 0 && !rvx_rows_shared(&page[0]));
+    /* Every row gray: the highlight stays on the first. */
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "pages", flags) == RV_OK);
+    for (u32 i = 0; i < 4; i++)
+        answers[i] = IPODBT_ROW_GRAYED;
+    update(&page[0]);
+    assert(rvx_rows_usable(&page[0], 2) == 0);
+    memset(answers, 0, sizeof answers);
+    close_pages(p);
+}
+
 /* A push that fails while another page is open: the flags stay that page's. */
 static void test_failed_push(Pkg *p)
 {
@@ -615,6 +649,7 @@ int main(void)
     test_list(p);
     test_refresh(p);
     test_pop(p);
+    test_shared(p);
     test_failed_push(p);
     test_available(p);
     test_hosted(p);

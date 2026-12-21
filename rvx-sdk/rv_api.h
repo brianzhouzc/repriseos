@@ -781,7 +781,10 @@ void (rv_timer_stop)(rv_extension_handle self, struct rv_timer *timer);
 
 /* Screens by id, from code on the UI task: rows, timers, hooks there.
  * rv_ui_push opens one above the top screen, loading the screen's module
- * first; `arg` reaches the screen's callbacks as ctx->arg. RV_NOT_FOUND
+ * first; `arg` reaches the screen's callbacks as ctx->arg. A list screen
+ * may push itself with another `arg`: the new page reads its rows and its
+ * highlight starts on its first usable row, and when it closes, the page below
+ * reads its rows again and goes back to the row it last chose. RV_NOT_FOUND
  * for an unknown id. rv_ui_pop closes the top screen when it is the
  * extension's. */
 int (rv_ui_push)(rv_extension_handle self, const char *screen, void *arg);
