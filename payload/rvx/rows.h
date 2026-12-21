@@ -18,7 +18,9 @@ void rvx_rows_update(struct frame *f, const struct context *ctx);
 /* List frame `f` shows again, as the one above it closes: asks its
  * `available` and its flags, for `f` itself even while frames above it are
  * still open, when they were last asked for another frame of its screen.
- * Returns 1 when it asked: the list then shows another frame's rows. */
+ * Returns 1 when it asked, or when another frame of its screen was pushed
+ * over it since it last showed (rvx_rows_cover), whoever was asked since: the
+ * list then shows another frame's rows and highlight. */
 int rvx_rows_shown(struct frame *f);
 /* The rows of list screen `s` changed without a refresh (a hosted row was
  * shown or hidden, or made at the list's first build), or a push of it failed
@@ -26,11 +28,13 @@ int rvx_rows_shown(struct frame *f);
  * `available` too when they were last asked for another frame. Nothing for
  * NULL or a screen no frame shows. */
 void rvx_rows_changed(const struct core_screen *s);
-/* 1 when another open frame shows list frame `f`'s screen. They share its
- * ids, and Apple's list keeps the rows and the highlight it drew for one of
- * them until the model says the rows changed and a row is selected
- * (iPodBT #139). */
-int rvx_rows_shared(const struct frame *f);
+/* List frame `f` was pushed: marks the other open frames of its screen,
+ * whose rows and highlight Apple's list now draws for `f`, so that each draws
+ * again when it next shows (rvx_rows_shown). Returns 1 when there was one.
+ * They share its ids, and Apple's list keeps the rows and the highlight it
+ * drew for one of them until the model says the rows changed and a row is
+ * selected (iPodBT #139). */
+int rvx_rows_cover(struct frame *f);
 /* Visible row `row` of list frame `f` when it is there and not grayed or a
  * subtitle; else its first such row, 0 for none. Where its highlight goes. */
 u32 rvx_rows_usable(struct frame *f, u32 row);

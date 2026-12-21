@@ -173,6 +173,7 @@ struct frame {
     uint8_t select_pending; /* ui_select while covered: `selected` on the next show */
     uint8_t bar_layout;     /* a progress screen on its bar layout */
     uint8_t retiring;       /* closing: grace ticks left before it is freed */
+    uint8_t covered;        /* a list: another frame of its screen showed since (rows.c) */
 };
 extern struct frame *rvx_top;
 /* Frames whose controller was destroyed, newest first through `parent`, kept

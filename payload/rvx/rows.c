@@ -13,7 +13,7 @@
  * hides live in that table, so it is asked here too, at the same times, and
  * the table and the flags are both the top frame's. Apple's list keeps the
  * rows and the highlight it drew for one frame of the screen when another
- * shows: screens.c asks here when that happens (rvx_rows_shared,
+ * shows: screens.c asks here when that happens (rvx_rows_cover,
  * rvx_rows_shown) and where the highlight goes (rvx_rows_usable). */
 #include "screen.h"
 #include "native_ui.h"
@@ -243,11 +243,16 @@ int rvx_rows_shown(struct frame *f)
     /* The frame that activates is the one the list shows once the pop is
      * over, whether or not the frames above it are closing yet: the order of
      * Apple's deactivation, activation and destroy is not measured, so the
-     * ask is for `f` itself. */
-    if (!f->native || f->native->asked == f)
-        return 0;
-    follow(f, &f->ctx);
-    return 1;
+     * ask is for `f` itself. What the list drew last is the mark's to say,
+     * not the table's: a refresh or a hosted row between the pop and this
+     * show (a `closed` that refreshes) asks the table for `f` already. */
+    int covered = f->covered;
+    f->covered = 0;
+    if (f->native && f->native->asked != f) {
+        follow(f, &f->ctx);
+        return 1;
+    }
+    return covered;
 }
 
 void rvx_rows_changed(const struct core_screen *s)
@@ -264,12 +269,13 @@ void rvx_rows_changed(const struct core_screen *s)
         }
 }
 
-int rvx_rows_shared(const struct frame *f)
+int rvx_rows_cover(struct frame *f)
 {
-    for (const struct frame *g = rvx_top; f->native && g; g = g->parent)
+    int shared = 0;
+    for (struct frame *g = rvx_top; f->native && g; g = g->parent)
         if (g != f && g->native == f->native)
-            return 1;
-    return 0;
+            g->covered = 1, shared = 1;
+    return shared;
 }
 
 u32 rvx_rows_usable(struct frame *f, u32 row)

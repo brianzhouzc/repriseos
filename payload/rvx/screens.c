@@ -173,7 +173,8 @@ static void select_row(struct frame *f, u32 row)
  * covered; the stock activation restores its saved row first. Before that,
  * its `available` and row flags follow it when they were another frame's of
  * its screen (rows.c), so the highlight it restores and the rows it draws see
- * its own. */
+ * its own. After another frame of its screen, it draws again whether or not
+ * its table was asked again since. */
 static PATCH_ARM u32 activate(void *controller, u32 entering)
 {
     struct frame *f = lookup(controller);
@@ -327,7 +328,7 @@ static int present(struct frame *f, void *parent)
     /* Over another frame of its screen, the list keeps the rows and the
      * highlight it drew for that one (rows.c): it reads its rows again, and
      * the highlight starts on its first usable row. */
-    int again = core_lists_kind(f->screen->kind) && rvx_rows_shared(f);
+    int again = core_lists_kind(f->screen->kind) && rvx_rows_cover(f);
     if (again)
         rvx_native_refresh(f);
     if ((f->screen->kind == RV_SCREEN_KIND_CHOICE ||
