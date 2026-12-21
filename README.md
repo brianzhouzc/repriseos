@@ -74,7 +74,11 @@ identical artwork thumbnails and counts tracks in a word, so libraries past
 
 Text draws whole when Apple's own strings lack its characters: a font builds a
 glyph its file has when the text asks for it, so device, file and extension
-names keep characters such as X, # and ß ([fonts](payload/fonts.c)).
+names keep characters such as X, # and ß ([fonts](payload/fonts.c)). Up to a
+limit: a font with 40 strikes builds no more (`STRIKES_LIMIT`), so a screen
+that needs more new characters in one font than fit keeps the rest undrawn
+until Apple frees strikes, at its next Normal build, in disk mode or at a
+restart.
 
 ## Build
 
