@@ -14,7 +14,9 @@
  * the table and the flags are both the top frame's. Apple's list keeps the
  * rows and the highlight it drew for one frame of the screen when another
  * shows: screens.c asks here when that happens (rvx_rows_cover,
- * rvx_rows_shown) and where the highlight goes (rvx_rows_usable). */
+ * rvx_rows_shown) and where the highlight goes (rvx_rows_usable). When a
+ * hosted row comes or goes, Apple's list puts its highlight on its first row:
+ * menus.c asks here where the row it was on went (rvx_rows_moved). */
 #include "screen.h"
 #include "native_ui.h"
 #include "cfw.h"
@@ -289,6 +291,27 @@ u32 rvx_rows_usable(struct frame *f, u32 row)
         if (!rvx_rows_inert(f, i))
             return i;
     return 0;
+}
+
+/* Where visible row `row` of a list now of `rows` rows went once the hosted
+ * row at `position` came (`shown`) or went: the rows past it moved one place.
+ * The row that went leaves its place to the row after it, or to the one
+ * above it when it was the last. */
+static u32 moved(u32 row, u32 position, int shown, u32 rows)
+{
+    row = shown ? row + (row >= position) : row - (row > position);
+    return rows && row >= rows ? rows - 1 : row;
+}
+
+int32_t rvx_rows_moved(const struct core_screen *s, u32 position, int shown,
+                       int32_t highlight)
+{
+    struct frame *f = rvx_top;
+    if (!s || !f || f->native != s || f->leaving)
+        return -1;
+    u32 rows = rvx_row_count(f) + rvx_guest_count(s);
+    f->selected = moved(f->selected, position, shown, rows);
+    return highlight < 0 ? -1 : (int32_t)moved((u32)highlight, position, shown, rows);
 }
 
 int rvx_rows_inert(const struct frame *f, u32 position)

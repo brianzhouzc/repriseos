@@ -1,6 +1,6 @@
 id = "row-flags-guest"
 name = "Row Flags Guest"
-description = "Hosts two rows in the Row Flags list; one shows and hides the other."
+description = "Hosts four rows in the Row Flags list; two show and hide the other two."
 version = "0.1.0"
 author = "iPodBT"
 license = "GPL-3.0-only"

@@ -4,7 +4,8 @@
  * 128-row limit and the Select guard, the frame the flags and a list's
  * `available` follow when one screen is open twice, a page that shows again
  * after a refresh between the pop and its show, a push that fails, and a
- * hosted row shown or hidden, against stubs of the runtime's lists. */
+ * hosted row shown or hidden, with the highlight on the row it was on,
+ * against stubs of the runtime's lists. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -680,6 +681,117 @@ static void test_hosted(Pkg *p)
     assert(ipodbt_ui_row_flags((rv_extension_handle)p, "host", NULL) == RV_OK);
 }
 
+/* Declared rows 0 to 4, with `guests` guests after declared row `after`. */
+static void lay_out(u32 after, u32 guests)
+{
+    shown = 0;
+    for (u32 i = 0; i < DECLARED; i++) {
+        visible[shown++] = (int)i;
+        for (u32 g = 0; i == after && g < guests; g++)
+            visible[shown++] = -1;
+    }
+}
+
+/* The highlighted position of the open list, as Apple's MenuView keeps it. */
+static int32_t on_screen;
+
+/* A guest after declared row `after`, at visible position `position`, is
+ * shown or hidden (`on`) while its host list `s` is open, leaving
+ * `guests` there, as rvx_setting_updated (menus.c) takes it: the highlight is
+ * read (-1 under a context menu), the list rebuilds with a row more or less
+ * and Apple puts its highlight on its first row (MenuView's reload), then the
+ * row it was on is selected again. */
+static void guest_changes(struct named_screen *s, u32 after, u32 guests, int on,
+                          u32 position, int32_t highlight)
+{
+    lay_out(after, guests);
+    rvx_rows_changed(&s->s);
+    on_screen = 0;
+    highlight = rvx_rows_moved(&s->s, position, on, highlight);
+    if (highlight >= 0)
+        on_screen = highlight;
+}
+
+/* The highlight stays on the row it was on when a hosted row above it, below
+ * it, or itself comes or goes (iPodBT #156). */
+static void test_moved(Pkg *p)
+{
+    static struct named_screen named = {.s = {.id = 0x71000700}};
+    static struct named_screen elsewhere = {.s = {.id = 0x71000800}};
+    struct row rows[DECLARED] = {0};
+    struct screen d = {.id = "moved", .kind = RV_SCREEN_KIND_LIST};
+    struct frame f = {.ctx = {.self = p}, .screen = &d, .native = &named.s};
+    struct frame g = {.ctx = {.self = p}, .screen = &d, .native = &elsewhere.s};
+    strcpy(named.s.name, "moved");
+    strcpy(elsewhere.s.name, "elsewhere");
+    named.s.owner = elsewhere.s.owner = p;
+    d.list.rows = rows;
+    d.list.count = DECLARED;
+    memset(types, 0, sizeof types);
+    lay_out(1, 1); /* 0, 1, guest, 2, 3, 4 */
+    rvx_top = NULL;
+    push(&f);
+    /* On Row 1, above the guest: it stays on Row 1 both ways. */
+    on_screen = 1;
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
+    assert(on_screen == 1);
+    guest_changes(&named, 1, 1, 1, 2, on_screen);
+    assert(on_screen == 1);
+    /* On Row 3, below it: one place up as it goes, one down as it comes. */
+    on_screen = 4;
+    f.selected = 4;
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
+    assert(on_screen == 3 && f.selected == 3);
+    guest_changes(&named, 1, 1, 1, 2, on_screen);
+    assert(on_screen == 4 && f.selected == 4);
+    /* On Row 2, in the place the guest comes to: it follows Row 2. */
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
+    on_screen = 2;
+    guest_changes(&named, 1, 1, 1, 2, on_screen);
+    assert(on_screen == 3);
+    /* On the guest as it hides itself: Row 2, which takes its place. */
+    on_screen = 2;
+    guest_changes(&named, 1, 0, 0, 2, on_screen);
+    assert(on_screen == 2);
+    /* The last row, hidden while highlighted: the row above it. */
+    lay_out(4, 1);
+    rvx_rows_changed(&named.s);
+    on_screen = 5;
+    f.selected = 5;
+    guest_changes(&named, 4, 0, 0, 5, on_screen);
+    assert(on_screen == 4 && f.selected == 4);
+    /* Two guests of one setting after Row 0, the highlight on the last row:
+     * menus.c shows or hides them one at a time, each a step, with the rows
+     * counted as Apple's list has them after it. */
+    lay_out(0, 2); /* 0, guest, guest, 1, 2, 3, 4 */
+    rvx_rows_changed(&named.s);
+    on_screen = 6;
+    f.selected = 6;
+    guest_changes(&named, 0, 1, 0, 1, on_screen);
+    assert(on_screen == 5 && f.selected == 5);
+    guest_changes(&named, 0, 0, 0, 1, on_screen);
+    assert(on_screen == 4 && f.selected == 4);
+    guest_changes(&named, 0, 1, 1, 1, on_screen);
+    guest_changes(&named, 0, 2, 1, 2, on_screen);
+    assert(on_screen == 6 && f.selected == 6);
+    /* Under a context menu nothing is selected, and the row the list last
+     * chose still moves. */
+    f.selected = 4;
+    on_screen = 0;
+    guest_changes(&named, 1, 1, 1, 2, -1);
+    assert(on_screen == 0 && f.selected == 5);
+    /* The list of another screen on top, or none: nothing moves. */
+    push(&g);
+    f.selected = 5;
+    assert(rvx_rows_moved(&named.s, 2, 0, 5) == -1 && f.selected == 5);
+    rvx_top = &f;
+    f.leaving = 1;
+    assert(rvx_rows_moved(&named.s, 2, 0, 5) == -1 && f.selected == 5);
+    rvx_top = NULL;
+    assert(rvx_rows_moved(&named.s, 2, 0, 5) == -1);
+    assert(rvx_rows_moved(NULL, 2, 0, 5) == -1);
+}
+
 static void test_dynamic(Pkg *p)
 {
     static struct named_screen named = {.s = {.id = 0x71000200}};
@@ -746,6 +858,7 @@ int main(void)
     test_failed_push(p);
     test_available(p);
     test_hosted(p);
+    test_moved(p);
     test_dynamic(p);
     return 0;
 }

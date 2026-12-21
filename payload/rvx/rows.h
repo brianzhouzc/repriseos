@@ -38,6 +38,17 @@ int rvx_rows_cover(struct frame *f);
 /* Visible row `row` of list frame `f` when it is there and not grayed or a
  * subtitle; else its first such row, 0 for none. Where its highlight goes. */
 u32 rvx_rows_usable(struct frame *f, u32 row);
+/* The hosted row at visible position `position` of list screen `s` was shown
+ * (`shown`) or hidden. Apple's list, its row count changed, put its highlight
+ * on its first row (iPodBT #156). Its rows are counted as Apple's list has
+ * them now (rvx_row_count and rvx_guest_count). When the top frame shows `s`:
+ * moves the row it last chose (`selected`) with the rows, and returns where
+ * the highlight goes from `highlight`, the position it had before: the row it
+ * was on, wherever that row is now. A hidden row's highlight goes to the row
+ * that takes its place, or to the one above it when it was the last. -1 when
+ * `highlight` is -1 or no top frame shows `s`. */
+int32_t rvx_rows_moved(const struct core_screen *s, u32 position, int shown,
+                       int32_t highlight);
 /* The flags of visible row `position` of the list showing ITEM table `table`,
  * 0 past its rows; -1 for a table no screen with flags shows. */
 int rvx_rows_flags(u32 table, u32 position);
