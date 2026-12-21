@@ -2,24 +2,42 @@
 #pragma once
 #include "screen.h"
 
-/* Row flags of extensions' list screens (rows.c, the library ipodbt-ui). */
+/* Row flags of extensions' list screens (rows.c, the library ipodbt-ui), and
+ * the rows a list's `available` hides, which every frame of its screen shares
+ * in one ITEM table. */
 struct rows;
 struct core_screen;
 
-/* Asks the flags of the visible rows of list frame `f` again, with `ctx` as
- * the context the callback gets (its row set per row); nothing for a screen
- * without flags. For a frame under another open frame of its screen, the
- * flags are asked for that one, with its own context: the list shows its
- * rows (rvx_owner_of). */
+/* Asks list frame `f`'s `available` (a list's) and the flags of its visible
+ * rows again, with `ctx` as the context the callbacks get (the flags' row set
+ * per row); no flags for a screen without them. Nothing for a frame under
+ * another open frame of its screen: the list shows that one's rows
+ * (rvx_owner_of). For a push and for rv_ui_refresh, which asks the frames
+ * from the top down. */
 void rvx_rows_update(struct frame *f, const struct context *ctx);
-/* List frame `f` shows again, as the one above it closes: asks its flags,
- * for `f` itself even while frames above it are still open, when they were
- * last asked for another frame of its screen. */
-void rvx_rows_shown(struct frame *f);
+/* List frame `f` shows again, as the one above it closes: asks its
+ * `available` and its flags, for `f` itself even while frames above it are
+ * still open, when they were last asked for another frame of its screen.
+ * Returns 1 when it asked, or when another frame of its screen was pushed
+ * over it since it last showed (rvx_rows_cover), whoever was asked since: the
+ * list then shows another frame's rows and highlight. */
+int rvx_rows_shown(struct frame *f);
 /* The rows of list screen `s` changed without a refresh (a hosted row was
- * shown or hidden, or made at the list's first build): asks the flags of its
- * open frame again. Nothing for NULL or a screen no frame shows. */
+ * shown or hidden, or made at the list's first build), or a push of it failed
+ * after it was prepared: asks the flags of its open frame again, and its
+ * `available` too when they were last asked for another frame. Nothing for
+ * NULL or a screen no frame shows. */
 void rvx_rows_changed(const struct core_screen *s);
+/* List frame `f` was pushed: marks the other open frames of its screen,
+ * whose rows and highlight Apple's list now draws for `f`, so that each draws
+ * again when it next shows (rvx_rows_shown). Returns 1 when there was one.
+ * They share its ids, and Apple's list keeps the rows and the highlight it
+ * drew for one of them until the model says the rows changed and a row is
+ * selected (iPodBT #139). */
+int rvx_rows_cover(struct frame *f);
+/* Visible row `row` of list frame `f` when it is there and not grayed or a
+ * subtitle; else its first such row, 0 for none. Where its highlight goes. */
+u32 rvx_rows_usable(struct frame *f, u32 row);
 /* The flags of visible row `position` of the list showing ITEM table `table`,
  * 0 past its rows; -1 for a table no screen with flags shows. */
 int rvx_rows_flags(u32 table, u32 position);

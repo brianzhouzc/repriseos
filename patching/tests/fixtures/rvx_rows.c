@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The row flags' registrations and cache (payload/rvx/rows.c): what the
  * visible rows of a list and a dynamic list answer, the subtitle rules, the
- * 128-row limit and the Select guard, the frame the flags follow when one
- * screen is open twice, and a hosted row shown or hidden, against stubs of
- * the runtime's lists. */
+ * 128-row limit and the Select guard, the frame the flags and a list's
+ * `available` follow when one screen is open twice, a page that shows again
+ * after a refresh between the pop and its show, a push that fails, and a
+ * hosted row shown or hidden, against stubs of the runtime's lists. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -37,15 +38,22 @@ static u32 shown, dynamic_rows;
 static u32 types[DECLARED];
 static int styled = 1;
 
+/* A list's own visible rows, without the guests (native_screens.c). */
 u32 rvx_row_count(struct frame *f)
 {
-    return f->screen->kind == RV_SCREEN_KIND_LIST ? shown : dynamic_rows;
+    return f->screen->kind == RV_SCREEN_KIND_LIST ? shown - rvx_guest_count(f->native)
+                                                  : dynamic_rows;
 }
 
+/* The guests shown in a list (menus.c): the visible rows that name none of
+ * its declared rows. */
 u32 rvx_guest_count(const struct core_screen *s)
 {
     (void)s;
-    return 0; /* the guests are counted in `shown` */
+    u32 guests = 0;
+    for (u32 i = 0; i < shown; i++)
+        guests += visible[i] < 0;
+    return guests;
 }
 
 const struct installed *rvx_guest_at(const struct core_screen *s,
@@ -83,6 +91,27 @@ uint32_t core_lists_base_style(const struct screen *d, uint32_t i)
     (void)d;
     (void)i;
     return 12;
+}
+
+/* A list's ITEM table, which every frame of its screen shares: its
+ * `available` writes there which declared rows show (native_lists.c), and the
+ * visible rows are laid out from them. `table_arg` is the arg of the frame
+ * whose answers the table holds. */
+static const void *table_arg;
+static u32 available_asked;
+
+void core_lists_ask_available(const struct core_screen *s, const struct screen *d,
+                              const struct context *ctx)
+{
+    (void)s;
+    if (d->kind != RV_SCREEN_KIND_LIST || !d->list.available)
+        return;
+    available_asked++;
+    table_arg = ctx->arg;
+    shown = 0;
+    for (u32 i = 0; i < d->list.count; i++)
+        if (d->list.available(ctx, i))
+            visible[shown++] = (int)i;
 }
 
 /* What the extension answers, by declared row (a list) or row (a dynamic list). */
@@ -241,7 +270,8 @@ static void test_list(Pkg *p)
 }
 
 /* A push, as screens.c makes it: the frame's flags are asked while it is
- * prepared, with no controller, before it joins the open frames. */
+ * prepared, with no controller, before it joins the open frames; once its
+ * controller is pushed, the other frames of its screen are marked. */
 static void push(struct frame *f)
 {
     struct context ctx = f->ctx;
@@ -250,6 +280,8 @@ static void push(struct frame *f)
     f->parent = rvx_top;
     rvx_rows_update(f, &ctx);
     rvx_top = f;
+    if (core_lists_kind(f->screen->kind))
+        rvx_rows_cover(f);
 }
 
 /* rv_ui_refresh(self, NULL) (services.c): every open frame from the top down. */
@@ -264,6 +296,19 @@ static void pop(void)
 {
     rvx_top = rvx_top->parent;
     rvx_rows_shown(rvx_top);
+}
+
+/* A push whose controller cannot be made, as present() (screens.c) takes it
+ * back: prepared, then never opened. */
+static void failed_push(struct frame *f)
+{
+    struct context ctx = f->ctx;
+    ctx.controller = NULL;
+    ctx.row = -1;
+    f->parent = rvx_top;
+    rvx_rows_update(f, &ctx);
+    rvx_top = f->parent;
+    rvx_rows_changed(f->native);
 }
 
 /* 1 when visible row `row` of `table` is grayed and nothing else. */
@@ -386,6 +431,204 @@ static void test_pop(Pkg *p)
     close_pages(p);
 }
 
+/* What screens.c asks to draw a page pushed over another of its screen, or
+ * shown again after one (iPodBT #139): whether another frame shares the
+ * screen, whether the show asked again, and where the highlight goes. */
+static void test_shared(Pkg *p)
+{
+    open_pages(p);
+    push(&page[0]);
+    assert(!rvx_rows_cover(&page[0]));
+    /* Page 0 grays Row 0: its highlight starts on Row 1. */
+    assert(rvx_rows_usable(&page[0], 0) == 1 && rvx_rows_usable(&page[0], 3) == 3);
+    push(&other_screen);
+    assert(!rvx_rows_cover(&other_screen));
+    push(&page[1]);
+    assert(rvx_rows_cover(&page[1]));
+    /* Page 1 grays Row 1: a highlight there, or past the rows, goes to Row 0. */
+    assert(rvx_rows_usable(&page[1], 0) == 0 && rvx_rows_usable(&page[1], 1) == 0);
+    assert(rvx_rows_usable(&page[1], 4) == 0);
+    /* The pops: the other screen's show asks nothing; page 0's asks again and
+     * says so, once. */
+    rvx_top = &other_screen;
+    assert(rvx_rows_shown(&other_screen) == 0);
+    rvx_top = &page[0];
+    assert(rvx_rows_shown(&page[0]) == 1 && gray(PAGES, 0));
+    assert(rvx_rows_shown(&page[0]) == 0 && !rvx_rows_cover(&page[0]));
+    /* Every row gray: the highlight stays on the first. */
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "pages", flags) == RV_OK);
+    for (u32 i = 0; i < 4; i++)
+        answers[i] = IPODBT_ROW_GRAYED;
+    update(&page[0]);
+    assert(rvx_rows_usable(&page[0], 2) == 0);
+    memset(answers, 0, sizeof answers);
+    close_pages(p);
+}
+
+/* A page whose `closed` refreshes, or a hosted row shown or hidden, between
+ * the pop and the show of the page below: that asks the table for the page
+ * below already, and its show still says that the list drew another page
+ * last, so that it draws again and takes its highlight back. */
+static void test_closing(Pkg *p)
+{
+    open_pages(p);
+    push(&page[0]);
+    for (int hosted = 0; hosted < 2; hosted++) {
+        push(&page[1]);
+        page[1].leaving = 1;
+        if (hosted)
+            rvx_rows_changed(&pages.s);
+        else
+            refresh();
+        assert(gray(PAGES, 0) && !gray(PAGES, 1));
+        page[1].leaving = 0;
+        rvx_top = &page[0];
+        asked = 0;
+        assert(rvx_rows_shown(&page[0]) == 1 && asked == 0);
+        assert(rvx_rows_shown(&page[0]) == 0);
+    }
+    /* Two levels: page 1 shows again after page 2, then page 0 after it. */
+    push(&page[1]);
+    push(&page[2]);
+    page[2].leaving = 1;
+    refresh();
+    page[2].leaving = 0;
+    rvx_top = &page[1];
+    assert(rvx_rows_shown(&page[1]) == 1 && gray(PAGES, 1));
+    page[1].leaving = 1;
+    refresh();
+    page[1].leaving = 0;
+    rvx_top = &page[0];
+    assert(rvx_rows_shown(&page[0]) == 1 && gray(PAGES, 0));
+    /* Another screen over a page leaves it as it was. */
+    push(&other_screen);
+    rvx_top = &page[0];
+    assert(rvx_rows_shown(&page[0]) == 0);
+    close_pages(p);
+}
+
+/* A push that fails while another page is open: the flags stay that page's. */
+static void test_failed_push(Pkg *p)
+{
+    open_pages(p);
+    push(&page[0]);
+    failed_push(&page[1]);
+    assert(rvx_top == &page[0] && gray(PAGES, 0) && !gray(PAGES, 1));
+    assert(rvx_rows_inert(&page[0], 0) && !rvx_rows_inert(&page[0], 1));
+    /* With no other frame of the screen open, nothing is asked again. */
+    rvx_top = &other_screen;
+    other_screen.parent = NULL;
+    asked = 0;
+    failed_push(&page[2]);
+    assert(asked == 4 && rvx_top == &other_screen);
+    close_pages(p);
+}
+
+/* A folder-style list pushed again from itself with arg + 1: page `arg`
+ * hides a declared row with its `available`, row 4 on page 0 and row 0 on
+ * page 1, and grays declared row `arg`. On page 1 the hidden row is above
+ * the gray one, so the gray row sits one row higher than page 0's rows would
+ * put it. Its frames share one ITEM table, which holds the shown page's
+ * answers. */
+static int folder_available(const struct context *ctx, u32 row)
+{
+    return row != (ctx->arg ? 0 : DECLARED - 1);
+}
+
+static struct named_screen folder = {.s = {.id = 0x71000700}};
+enum { FOLDER = 0x71000703 }; /* its ITEM table */
+
+/* 1 when the ITEM table holds page `arg`'s answers. */
+static int table_shows(u32 arg)
+{
+    u32 hidden = arg ? 0 : DECLARED - 1;
+    for (u32 i = 0, at = 0; i < DECLARED; i++)
+        if (i != hidden && visible[at++] != (int)i)
+            return 0;
+    return table_arg == (const void *)(uintptr_t)arg && shown == DECLARED - 1;
+}
+
+/* 1 when the list shows page `arg`'s rows and flags. */
+static int folder_shows(u32 arg)
+{
+    if (!table_shows(arg))
+        return 0;
+    for (u32 at = 0; at < shown; at++)
+        if (gray(FOLDER, at) != (visible[at] == (int)arg))
+            return 0;
+    return 1;
+}
+
+static void test_available(Pkg *p)
+{
+    struct row rows[DECLARED] = {0};
+    struct screen d = {.id = "folder", .kind = RV_SCREEN_KIND_LIST};
+    struct frame f[2];
+    d.list.rows = rows;
+    d.list.count = DECLARED;
+    d.list.available = folder_available;
+    strcpy(folder.s.name, "folder");
+    folder.s.owner = p;
+    for (unsigned i = 0; i < 2; i++)
+        f[i] = (struct frame){.ctx = {.self = p, .arg = (void *)(uintptr_t)i},
+                              .screen = &d,
+                              .native = &folder.s};
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "folder", by_arg) == RV_OK);
+    memset(types, 0, sizeof types);
+    rvx_top = NULL;
+    push(&f[0]);
+    assert(folder_shows(0));
+    push(&f[1]);
+    assert(folder_shows(1));
+    /* The activation that follows a push asks nothing again. */
+    available_asked = 0;
+    rvx_rows_shown(&f[1]);
+    assert(available_asked == 0);
+    /* A refresh asks the top page only: the table keeps its answers. */
+    refresh();
+    assert(folder_shows(1));
+    assert(available_asked == 1);
+    /* A pop: page 0 shows its own rows again. */
+    pop();
+    assert(rvx_top == &f[0] && folder_shows(0));
+    available_asked = 0;
+    rvx_rows_shown(&f[0]);
+    assert(available_asked == 0);
+    /* A push of page 1 that fails leaves page 0's rows. */
+    failed_push(&f[1]);
+    assert(rvx_top == &f[0] && folder_shows(0));
+    /* A hosted row shown or hidden asks the flags, not `available`. */
+    available_asked = 0;
+    rvx_rows_changed(&folder.s);
+    assert(available_asked == 0 && folder_shows(0));
+    rvx_top = NULL;
+    assert(ipodbt_ui_row_flags((rv_extension_handle)p, "folder", NULL) == RV_OK);
+    /* The same list with no row flags, as every stock extension's is: its
+     * `available` is asked at the same times. */
+    static struct named_screen bare = {.s = {.id = 0x71000800}};
+    struct screen plain_list = d;
+    plain_list.id = "bare";
+    strcpy(bare.s.name, "bare");
+    bare.s.owner = p;
+    for (unsigned i = 0; i < 2; i++)
+        f[i] = (struct frame){.ctx = {.self = p, .arg = (void *)(uintptr_t)i},
+                              .screen = &plain_list,
+                              .native = &bare.s};
+    table_arg = &bare;
+    push(&f[0]);
+    assert(table_shows(0));
+    push(&f[1]);
+    assert(table_shows(1));
+    available_asked = 0;
+    refresh();
+    assert(table_shows(1) && available_asked == 1);
+    pop();
+    assert(rvx_top == &f[0] && table_shows(0));
+    failed_push(&f[1]);
+    assert(rvx_top == &f[0] && table_shows(0));
+    rvx_top = NULL;
+}
+
 /* Another extension's row in a list with flags, shown and hidden by its own
  * setting while the list is open: the flags past it move with it. */
 static void test_hosted(Pkg *p)
@@ -419,6 +662,8 @@ static void test_hosted(Pkg *p)
     assert(!gray(table, 0) && !gray(table, 1) && gray(table, 2) && !gray(table, 3));
     assert(gray(table, 4) && !gray(table, 5));
     assert(!rvx_rows_inert(&f, 1) && rvx_rows_inert(&f, 2));
+    /* The guest counts among the rows a highlight may go to. */
+    assert(rvx_rows_usable(&f, 5) == 5 && rvx_rows_usable(&f, 6) == 0);
     /* And hides again. */
     shown = DECLARED;
     for (u32 i = 0; i < DECLARED; i++)
@@ -496,6 +741,10 @@ int main(void)
     test_list(p);
     test_refresh(p);
     test_pop(p);
+    test_shared(p);
+    test_closing(p);
+    test_failed_push(p);
+    test_available(p);
     test_hosted(p);
     test_dynamic(p);
     return 0;

@@ -171,18 +171,26 @@ static void select_row(struct frame *f, u32 row)
 
 /* A list that shows again takes the row ui_select asked for while it was
  * covered; the stock activation restores its saved row first. Before that,
- * its row flags follow it when they were another frame's of its screen
- * (rows.c), so the highlight it restores and the rows it draws see its own. */
+ * its `available` and row flags follow it when they were another frame's of
+ * its screen (rows.c), so the highlight it restores and the rows it draws see
+ * its own. After another frame of its screen, it draws again whether or not
+ * its table was asked again since. */
 static PATCH_ARM u32 activate(void *controller, u32 entering)
 {
     struct frame *f = lookup(controller);
     typedef u32 (*Activate)(void *, u32);
     Activate stock =
         f ? (Activate)f->native_methods[ScreenController_activate_method / 4] : NULL;
-    if (f)
-        rvx_rows_shown(f);
+    int other = f && rvx_rows_shown(f);
     u32 result = stock ? stock(controller, entering) : 0;
     f = f ? lookup(controller) : NULL;
+    /* The list drew another frame of its screen last, through the ids and the
+     * highlight they share (rows.c): it reads its rows again, and goes back to
+     * the row it last chose. */
+    if (f && other) {
+        rvx_native_refresh(f);
+        osos_ui_list_select(rvx_rows_usable(f, f->selected));
+    }
     if (f && f->select_pending) {
         f->select_pending = 0;
         select_row(f, f->selected);
@@ -297,6 +305,9 @@ static int present(struct frame *f, void *parent)
     }
     if (!c) {
         rvx_top = f->parent;
+        /* The prepare asked `f`'s `available` and row flags into the table
+         * its screen shares: they go back to the frame that shows it. */
+        rvx_rows_changed(f->native);
         rvx_clear_bitmaps(f);
         osos_import_free(f);
         return NO_MEMORY;
@@ -314,11 +325,19 @@ static int present(struct frame *f, void *parent)
     osos_controller_push(parent, c);
     if (lookup(c) != f || f->leaving)
         return OK;
+    /* Over another frame of its screen, the list keeps the rows and the
+     * highlight it drew for that one (rows.c): it reads its rows again, and
+     * the highlight starts on its first usable row. */
+    int again = core_lists_kind(f->screen->kind) && rvx_rows_cover(f);
+    if (again)
+        rvx_native_refresh(f);
     if ((f->screen->kind == RV_SCREEN_KIND_CHOICE ||
          (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
           f->screen->dynamic.initial)) &&
         f->selected < rvx_row_count(f))
         osos_ui_list_select(f->selected);
+    else if (again)
+        osos_ui_list_select(rvx_rows_usable(f, 0));
     int track_push = f->push_wait & PUSH_OPENED;
     if (f->screen->opened)
         f->screen->opened(&f->ctx);

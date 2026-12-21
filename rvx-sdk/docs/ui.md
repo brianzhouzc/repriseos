@@ -55,7 +55,7 @@ Each `rv_pane` of `RV_SCREEN_LIST_PANES` gives the caption and icon shown while 
 | Screen field | |
 |---|---|
 | `.layout` | `RV_LAYOUT_FULL` or `RV_LAYOUT_SPLIT` for a list kind; `RV_LAYOUT_AUTO` follows the screen it opens from |
-| `.list.available = fn` | on a list: `fn(ctx, row)` decides whether row `row` of `rows` shows, asked each time the screen opens and on `rv_ui_refresh`; a hidden row keeps its index, pane and `.id`, and rows hosted after it take its place |
+| `.list.available = fn` | on a list: `fn(ctx, row)` decides whether row `row` of `rows` shows, asked each time the screen opens and on `rv_ui_refresh`; a hidden row keeps its index, pane and `.id`, and rows hosted after it take its place. A screen open more than once (pushed again with another `arg`) shows the rows its top frame's answers leave: a refresh asks for that frame only, and a frame below is asked again when it shows |
 | `.transition` | how a slider or canvas opens; see the table below |
 | `.canvas.background` | for a canvas, what shows behind its drawing and the title bar: `RV_BACKGROUND_ROLE(role)`, `RV_BACKGROUND_BITMAP("asset")` or `RV_BACKGROUND_ABOUT`; NULL is `RV_COLOR_BACKGROUND` |
 | `.caption`, `.caption_text`, `.bitmap` | the line of text and the icon beside a list in the split layout; the callback gives the line as it is now |
@@ -73,7 +73,7 @@ Each `rv_pane` of `RV_SCREEN_LIST_PANES` gives the caption and icon shown while 
 
 A row's `.text`, when set, gives the label each time the row is drawn, for a value that changes. It returns `const char *`: the text of an id comes from `rv_text(self, id)`.
 
-Screen ids are local to the extension. `rv_ui_push(self, id, arg)` opens one from the UI task. `rv_ui_pop` closes the extension's own top screen. Labels and paragraphs are read from the module while a screen is open. Keep them valid for that time. A text page's `.text.paragraph_text(ctx, index)` gives paragraph `index` as it is now, NULL for the declared one.
+Screen ids are local to the extension. `rv_ui_push(self, id, arg)` opens one from the UI task. A list screen may push itself with another `arg`, as a folder does: the new page reads its rows and its highlight starts on its first usable row, and when it closes, the page below reads its rows again and goes back to the row it last chose. `rv_ui_pop` closes the extension's own top screen. Labels and paragraphs are read from the module while a screen is open. Keep them valid for that time. A text page's `.text.paragraph_text(ctx, index)` gives paragraph `index` as it is now, NULL for the declared one.
 
 ## Entries
 

@@ -352,17 +352,15 @@ void rv_ui_invalidate(rv_extension_handle self, const struct rv_rect *r)
 }
 
 /* NULL reads every open screen of the extension again, the panes that last
- * showed its rows and its status indicators. */
+ * showed its rows and its status indicators. A list's `available` and row
+ * flags are asked for the top frame of its screen only (rows.c). */
 void rv_ui_refresh(rv_extension_handle self, const char *s)
 {
     Pkg *p = (Pkg *)self;
     for (struct frame *f = rvx_top; f; f = f->parent)
         if (f->ctx.self == p &&
             (!s || (f->screen->id && cfw_string_equal(f->screen->id, s)))) {
-            if (f->native) {
-                core_lists_ask_available(f->native, f->screen, &f->ctx);
-                rvx_rows_update(f, &f->ctx);
-            }
+            rvx_rows_update(f, &f->ctx);
             rvx_native_refresh(f);
         }
     if (!s) {

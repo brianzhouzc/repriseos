@@ -473,7 +473,10 @@ struct rv_screen {
             /* Whether row `row` (its index in `rows`) shows, asked each time
              * the screen opens and on rv_ui_refresh; NULL shows every row. A
              * hidden row keeps its index, its pane and its id: rows hosted
-             * after it take its place. */
+             * after it take its place. A screen open more than once (pushed
+             * again with another `arg`) shows the rows its top frame's answers
+             * leave: a refresh asks for that frame only, and a frame below
+             * is asked again when it shows. */
             int (*available)(const struct rv_context *ctx, uint32_t row);
         } list;
         struct {
@@ -778,7 +781,10 @@ void (rv_timer_stop)(rv_extension_handle self, struct rv_timer *timer);
 
 /* Screens by id, from code on the UI task: rows, timers, hooks there.
  * rv_ui_push opens one above the top screen, loading the screen's module
- * first; `arg` reaches the screen's callbacks as ctx->arg. RV_NOT_FOUND
+ * first; `arg` reaches the screen's callbacks as ctx->arg. A list screen
+ * may push itself with another `arg`: the new page reads its rows and its
+ * highlight starts on its first usable row, and when it closes, the page below
+ * reads its rows again and goes back to the row it last chose. RV_NOT_FOUND
  * for an unknown id. rv_ui_pop closes the top screen when it is the
  * extension's. */
 int (rv_ui_push)(rv_extension_handle self, const char *screen, void *arg);
