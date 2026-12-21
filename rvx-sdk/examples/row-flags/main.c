@@ -3,9 +3,10 @@
 /* Row flags of the iPodBT fork's library ipodbt-ui (ipodbt-ui.h), for the
  * emulator and the iPod: grayed rows, two-row entries and compact rows with a
  * value and an arrow, on a list and a dynamic list, a page with nothing to
- * select, and pages of one screen open at once. On a core without the library
- * every row is an ordinary row. A dynamic list's title names the last row
- * Select reached. The example row-flags-guest hosts two rows in the list,
+ * select, pages of one screen open at once, and folders of one list screen
+ * open at once whose `available` hides a row each. On a core without the
+ * library every row is an ordinary row. A dynamic list's title names the last
+ * row Select reached. The example row-flags-guest hosts two rows in the list,
  * after Action. */
 
 #include "rv_api.h"
@@ -50,6 +51,7 @@ static const struct rv_row rows[] = {
     RV_ROW_PUSH(RV_TEXT(below), "below"),
     RV_ROW_PUSH(RV_TEXT(info), "info"),
     RV_ROW_PUSH(RV_TEXT(pages), "pages"),
+    RV_ROW_PUSH(RV_TEXT(folders), "folders"),
 };
 
 static int row_shown(const struct rv_context *ctx, uint32_t row)
@@ -206,6 +208,52 @@ static uint32_t page_flags(const struct rv_context *ctx, uint32_t row)
                : 0;
 }
 
+/* Folders of one list screen, each pushed from the one before with its
+ * arg + 1. Folder n hides Row 3 - n with the list's `available` and grays Row
+ * n: after Refresh the folder on top still shows its own rows, and after Menu
+ * the folder below shows its own again. */
+enum { FOLDERS = 3, FOLDER_ROWS = 4, NEXT_FOLDER = FOLDER_ROWS };
+
+static void next_folder(const struct rv_context *ctx)
+{
+    if (page_of(ctx) + 1 < FOLDERS)
+        rv_ui_push(ctx->self, "folders", (void *)(uintptr_t)(page_of(ctx) + 1));
+}
+
+static void refresh_folders(const struct rv_context *ctx)
+{
+    rv_ui_refresh(ctx->self, NULL);
+}
+
+static const struct rv_row folder_rows[] = {
+    RV_ROW_ACTION(RV_TEXT(row_0), nothing),
+    RV_ROW_ACTION(RV_TEXT(row_1), nothing),
+    RV_ROW_ACTION(RV_TEXT(row_2), nothing),
+    RV_ROW_ACTION(RV_TEXT(row_3), nothing),
+    RV_ROW_ACTION(RV_TEXT(next_folder), next_folder),
+    RV_ROW_ACTION(RV_TEXT(refresh), refresh_folders),
+};
+
+static int folder_shown(const struct rv_context *ctx, uint32_t row)
+{
+    return row != FOLDER_ROWS - 1 - page_of(ctx);
+}
+
+/* The last folder has no next folder: its Next Folder row is gray too. */
+static uint32_t folder_flags(const struct rv_context *ctx, uint32_t row)
+{
+    return row == page_of(ctx) || (row == NEXT_FOLDER && page_of(ctx) + 1 == FOLDERS)
+               ? IPODBT_ROW_GRAYED
+               : 0;
+}
+
+static const char *folder_title(const struct rv_context *ctx)
+{
+    static char title[16];
+    rv_format(title, sizeof title, "Folder %u", (unsigned)page_of(ctx));
+    return title;
+}
+
 static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(GRAY, RV_TEXT(toggle), 1),
     RV_SETTING_INT(CHOSEN, RV_TEXT(dynamic), 0, 0, DYNAMIC_ROWS),
@@ -231,6 +279,9 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST("pages", RV_TEXT(pages), page_count, page_row,
                            .dynamic.select = page_chosen, .title_text = page_title,
                            .layout = RV_LAYOUT_FULL),
+    RV_SCREEN_LIST("folders", RV_TEXT(folders), folder_rows,
+                   .list.available = folder_shown, .title_text = folder_title,
+                   .layout = RV_LAYOUT_FULL),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -253,5 +304,6 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "below", dynamic_flags);
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "info", all_grayed);
     RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "pages", page_flags);
+    RV_OPTIONAL(ipodbt_ui_row_flags, 0, self, "folders", folder_flags);
     return &extension;
 }
