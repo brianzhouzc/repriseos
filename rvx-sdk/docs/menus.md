@@ -146,7 +146,7 @@ RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_EQ, RV_ROW_SETTING(RV_TEXT(crossfeed
 - A host list declared with `RV_SCREEN_LIST_PANES` shows the guest's `.pane` caption and icon beside it, like its own rows'. The box is left out for a guest whose pane has `.plain_icon` or no bitmap.
 - A host list with one pane of its own keeps that pane.
 
-The place is decided when the extensions start at boot. Installing or removing the host takes effect after a restart. A guest with `.shown_by` appears and disappears in an open host list as the setting changes.
+The place is decided when the extensions start at boot. Installing or removing the host takes effect after a restart. A guest with `.shown_by` appears and disappears in an open host list as the setting changes. The highlight stays on the row it was on. When the guest that goes is the highlighted row, the highlight goes to the row that takes its place, or to the row above it when the guest was the last row.
 
 A hosted entry takes one row record of the guest's memory. Once the host's list is built, it takes a 152-byte row copy as well.
 

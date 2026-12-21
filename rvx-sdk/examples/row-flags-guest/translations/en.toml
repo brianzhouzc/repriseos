@@ -1,2 +1,3 @@
 show_guest = "Show Guest Row"
 guest = "Guest Row"
+show_guest_end = "Show Guest Row (End)"

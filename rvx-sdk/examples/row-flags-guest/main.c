@@ -1,19 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Two rows hosted in the list of the example row-flags, after its Action row,
- * for the emulator and the iPod: Show Guest Row shows and hides Guest Row
- * while the list is open. The list's grayed and compact rows below them keep
- * their flags as the rows above them come and go (ipodbt-ui.h). Without
- * row-flags running, neither row shows. */
+/* Rows hosted in the list of the example row-flags, for the emulator and the
+ * iPod: Show Guest Row, after its Action row, shows and hides Guest Row while
+ * the list is open; Guest Row hides itself when chosen; Show Guest Row (End),
+ * after the list's last row, shows and hides Guest Row from below it. The
+ * list's grayed and compact rows below them keep their flags as the rows
+ * above them come and go (ipodbt-ui.h), and the highlight stays on the row it
+ * was on (iPodBT #156). Without row-flags running, none shows. */
 
 #include "rv_api.h"
 #include "rv_ui.h"
 
 enum { SHOWN = 1 };
 
-static void nothing(const struct rv_context *ctx)
+static void hide(const struct rv_context *ctx)
 {
-    (void)ctx;
+    rv_setting_set_int(ctx->self, SHOWN, 0);
 }
 
 static void show_or_hide(const struct rv_context *ctx)
@@ -30,11 +32,14 @@ static const struct rv_menu_entry entries[] = {
      .host = "row-flags",
      .host_screen = "rows",
      .host_after = "action"},
-    {.row = RV_ROW_ACTION(RV_TEXT(guest), nothing),
+    {.row = RV_ROW_ACTION(RV_TEXT(guest), hide),
      .shown_by = SHOWN,
      .host = "row-flags",
      .host_screen = "rows",
      .host_after = "action"},
+    {.row = RV_ROW_ACTION(RV_TEXT(show_guest_end), show_or_hide),
+     .host = "row-flags",
+     .host_screen = "rows"},
 };
 
 static const struct rv_descriptor extension = {
