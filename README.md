@@ -34,15 +34,16 @@ Developers can build extensions for Apple 2.0.5 with the [RepriseOS RVX SDK](rvx
 - [`nes/`](nes/README.md): InfoNES port on that SDK.
 - `patching/`: Python recipe builder, native UI generation, and framework tests.
 - `firmware/`: pinned Apple inputs, hardware eligibility and native UI metadata.
-- `loader/` and `patches/`: Apple companion loader and Rockbox bootloader patches.
+- `loader/` and `patches/`: Apple companion loader, boot menu and Rockbox bootloader
+  patches.
 - `usb-helper/`: FAT32 and HFS+ transfer, readback verification, and DFU return.
 - `host/`: Rust device library, IPSW/AUPD preparation, bundle assembly, and CLI.
 - `tools/`: firmware builds, release bundle export, and Ghidra import/export.
 - `ghidra/`: tracked firmware analysis.
 
 Boot selection: **no buttons → RepriseOS**, **Menu → Apple OS**,
-**Play/Pause → Rockbox**. RepriseOS loads `/Reprise/Firmware/reprise.bin` and
-`/Reprise/Firmware/loader.bin`. See [firmware references](docs/README.md),
+**Play/Pause → Rockbox**, **Center → boot menu**. RepriseOS loads
+`/Reprise/Firmware/reprise.bin` and `/Reprise/Firmware/loader.bin`. See [firmware references](docs/README.md),
 [boot sequence](docs/boot.md) and [host tools](host/README.md).
 
 ## Install

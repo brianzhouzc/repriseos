@@ -13,43 +13,68 @@ index 8510479739..891edbca82 100644
  ipod.c
  #elif defined(GIGABEAT_F)
 diff --git a/bootloader/ipod-s5l87xx.c b/bootloader/ipod-s5l87xx.c
-index 077fa1d3e6..0f034c3f64 100644
+index 077fa1d3e6..e6096cece3 100644
 --- a/bootloader/ipod-s5l87xx.c
 +++ b/bootloader/ipod-s5l87xx.c
-@@ -770,9 +770,16 @@ static void devel_menu(void)
+@@ -770,9 +770,35 @@ static void devel_menu(void)
  }
  #endif /* S5L87XX_DEVELOPMENT_BOOTLOADER */
  
 +#ifdef IPOD_CFW_FILE_BOOT
-+extern void cfw_run_file(bool hfs);
++extern bool cfw_run_file(bool hfs, bool menu, bool onb);
++
++/* The test main() makes before the hold switch starts the OF: one without LBA48
++ * corrupts a disk of 2^28 sectors or more. */
++static bool onb_supports_disk(void)
++{
++    struct storage_info sinfo;
++    storage_get_info(0, &sinfo);
++    if (sinfo.num_sectors < (1 << 28))
++        return true;
++    struct SysCfg syscfg;
++    if (syscfg_read(&syscfg) == -1)
++        return false;
++    for (size_t i = 0; i < MIN(syscfg.header.num_entries, SYSCFG_MAX_ENTRIES); i++) {
++        const uint32_t *data32 = (const uint32_t *)syscfg.entries[i].data;
++        if (syscfg.entries[i].tag == SYSCFG_TAG_HWVR)
++            return data32[1] >= 0x130200;
++    }
++    return false;
++}
 +#endif
 +
  void main(void)
  {
      int rc = 0;
 +#ifdef IPOD_CFW_FILE_BOOT
-+    bool cfw_requested = false;
++    bool cfw_requested = false, menu_requested = false;
 +#endif
  
      usec_timer_init();
  
-@@ -817,6 +824,9 @@ void main(void)
+@@ -817,6 +843,10 @@ void main(void)
              sleep(HZ);
              btn = button_read_device();
          }
 +#ifdef IPOD_CFW_FILE_BOOT
 +        cfw_requested = !button_hold() && btn != BUTTON_PLAY;
++        menu_requested = cfw_requested && btn == BUTTON_SELECT;
 +#endif
          /* Enter OF, diagmode and diskmode using ONB */
          if ((btn == BUTTON_MENU)
                  || (btn == (BUTTON_SELECT|BUTTON_LEFT))
-@@ -946,6 +956,10 @@ void main(void)
+@@ -946,6 +976,15 @@ void main(void)
  #endif
  
      rc = disk_mount_all();
 +#ifdef IPOD_CFW_FILE_BOOT
-+    if (cfw_requested)
-+        cfw_run_file(rc <= 0);
++    if (cfw_requested && cfw_run_file(rc <= 0, menu_requested, onb_supports_disk())) {
++        printf("Executing OF...");
++        ata_sleepnow();
++        rc = kernel_launch_onb();
++        printf("Load OF error: %d", rc);
++        fatal_error(ERR_OF);
++    }
 +#endif
      if (rc <= 0) {
  #ifdef STORAGE_GET_INFO
@@ -94,10 +119,10 @@ index 534e91b858..3ffe7f2517 100644
  }
 diff --git a/bootloader/cfw-file-ipod6g.c b/bootloader/cfw-file-ipod6g.c
 new file mode 100644
-index 0000000000..9f9f4e463e
+index 0000000000..b6d5b516f9
 --- /dev/null
 +++ b/bootloader/cfw-file-ipod6g.c
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,207 @@
 +/* Load CFW files and enter the companion's ARM bootstrap.
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + */
@@ -112,7 +137,13 @@ index 0000000000..9f9f4e463e
 +#include "common.h"
 +#include "storage.h"
 +#include "hfsplus/reader.c"
++#include "bootmenu/menu.c"
 +#include "string.h"
++
++#define REPRISE_FILE "/Reprise/Firmware/reprise.bin"
++#define COMPANION_FILE "/Reprise/Firmware/loader.bin"
++/* One line of text: the menu's name for the system in /.rockbox. */
++#define ROCKBOX_NAME_FILE "/Reprise/Firmware/rockbox.txt"
 +
 +static unsigned char io_buffer[16384] CACHEALIGN_ATTR;
 +
@@ -203,26 +234,81 @@ index 0000000000..9f9f4e463e
 +    return length;
 +}
 +
-+/* hfs: no FAT volume mounted. Returns when the disk holds no HFS+ volume either. */
-+void cfw_run_file(bool hfs)
++static bool find_hfs_volume(void)
++{
++    storage_get_info(0, &hfs_info);
++    if (hfs_info.sector_size != 512 && hfs_info.sector_size != 4096)
++        return false;
++    hfs_disk.bytes = (uint64_t)hfs_info.sector_size * hfs_info.num_sectors;
++    struct hfs_volume volume;
++    return hfs_open(&volume, &hfs_disk) != HFS_NOT_FOUND;
++}
++
++/* An unreadable HFS+ volume is left for the load to report. */
++static bool file_missing(bool hfs, const char *path)
 +{
 +    if (hfs) {
-+        storage_get_info(0, &hfs_info);
-+        if (hfs_info.sector_size != 512 && hfs_info.sector_size != 4096)
-+            return;
-+        hfs_disk.bytes = (uint64_t)hfs_info.sector_size * hfs_info.num_sectors;
 +        struct hfs_volume volume;
-+        if (hfs_open(&volume, &hfs_disk) == HFS_NOT_FOUND)
-+            return;
++        uint8_t fork[80];
++        enum hfs_result rc = hfs_open(&volume, &hfs_disk);
++        if (rc == HFS_OK || rc == HFS_NOT_UNMOUNTED)
++            rc = hfs_find_file(&volume, path, fork, node_scratch, sizeof(node_scratch));
++        return rc == HFS_NOT_FOUND;
++    }
++    int fd = open(path, O_RDONLY);
++    if (fd < 0)
++        return true;
++    close(fd);
++    return false;
++}
++
++static const char *rockbox_name(bool hfs)
++{
++    static char name[BOOT_MENU_LABEL + 1];
++    int fd = hfs ? -1 : open(ROCKBOX_NAME_FILE, O_RDONLY);
++    if (fd < 0)
++        return "Rockbox";
++    ssize_t got = read(fd, io_buffer, 64);
++    close(fd);
++    return got > 0 && boot_menu_label(name, (const char *)io_buffer, got) ? name
++                                                                          : "Rockbox";
++}
++
++/* Start RepriseOS, or show the menu when asked to or when its files are missing.
++ * hfs: no FAT volume mounted. onb: Apple's firmware can use this disk.
++ * Returns true to start Apple's firmware and false to go on to Rockbox, also
++ * without a menu when the disk holds no volume. */
++bool cfw_run_file(bool hfs, bool menu, bool onb)
++{
++    bool volume = !hfs || find_hfs_volume();
++    if (!volume && !menu)
++        return false;
++    bool installed = volume && !file_missing(hfs, REPRISE_FILE) &&
++                     !file_missing(hfs, COMPANION_FILE);
++    if (menu || !installed) {
++        bool rockbox = !hfs && (!file_missing(false, BOOTDIR "/" BOOTFILE) ||
++                                !file_missing(false, "/" BOOTFILE));
++        const struct boot_entry entries[] = {
++            {"RepriseOS", installed ? NULL : "Files missing"},
++            {rockbox_name(hfs), rockbox ? NULL : hfs ? "Needs a FAT32 disk"
++                                                     : "Not installed"},
++            {"Apple OS", onb ? NULL : "Does not support a disk this large"},
++        };
++        int chosen = boot_menu_run(entries, 3,
++                                   menu ? NULL : "RepriseOS files are missing");
++        lcd_set_foreground(LCD_WHITE);
++        reset_screen();
++        if (chosen)
++            return chosen == 2;
 +    }
 +
 +    uint32_t (*load)(const char *, uint32_t, uint32_t, uint32_t) =
 +        hfs ? load_hfs_file : load_file;
-+    printf("Loading /Reprise/Firmware/reprise.bin");
-+    uint32_t osos_bytes = load("/Reprise/Firmware/reprise.bin", CFW_STAGE_START,
++    printf("Loading " REPRISE_FILE);
++    uint32_t osos_bytes = load(REPRISE_FILE, CFW_STAGE_START,
 +                               1, CFW_COMPANION_START - CFW_STAGE_START);
-+    printf("Loading /Reprise/Firmware/loader.bin");
-+    uint32_t companion_bytes = load("/Reprise/Firmware/loader.bin", CFW_COMPANION_START,
++    printf("Loading " COMPANION_FILE);
++    uint32_t companion_bytes = load(COMPANION_FILE, CFW_COMPANION_START,
 +                                    CFW_BOOTSTRAP_BYTES,
 +                                    CFW_STAGE_END - CFW_COMPANION_START);
 +    const void *companion = S5L8702_UNCACHED_ADDR((void *)CFW_COMPANION_START);
