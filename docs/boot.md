@@ -36,7 +36,8 @@ the first line of `/Reprise/Firmware/rockbox.txt`, up to 22 ASCII characters, or
 ## After a crash
 
 RepriseOS shows "We ran into an error" and the path of a crash report. Press
-Center to restart. The report is saved to `/Reprise/Crashes/<report-id>.txt` at
+Center briefly to restart; holding it opens the boot menu, where starting RepriseOS
+also saves the report. The report is saved to `/Reprise/Crashes/<report-id>.txt` at
 the next start and holds the saved registers and a short piece of the stack.
 Attach it when you open an issue. Holding Menu and Center, or a flat battery
 before the next start, loses the report. A crash early in startup shows the

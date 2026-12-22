@@ -56,16 +56,22 @@ static long current_tick;
 #define BUTTON_REPEAT 0x200
 static const char *keys = "";
 static int held = 3, external_power;
+static bool released;
 static int button_status(void) { return held ? BUTTON_SELECT : BUTTON_NONE; }
-static void button_clear_queue(void) { assert(!held); }
+static void button_clear_queue(void) { assert(!held); released = false; }
 static int button_get_w_tmo(int ticks)
 {
+    if (released) {
+        released = false;
+        return BUTTON_SELECT | BUTTON_REL;
+    }
     switch (*keys ? *keys++ : 0) {
     case '+': return BUTTON_SCROLL_FWD;
     case '>': return BUTTON_SCROLL_FWD | BUTTON_REPEAT;
     case '-': return BUTTON_SCROLL_BACK;
     case 'c': return BUTTON_SELECT;
     case 'C': return BUTTON_SELECT | BUTTON_REL;
+    case 'r': current_tick += 30 * HZ; return BUTTON_SELECT | BUTTON_REPEAT;
     case 'm': return BUTTON_MENU | BUTTON_REL;
     case 'w': current_tick += 59 * HZ; return BUTTON_NONE;
     case 'u': external_power = 0; return BUTTON_NONE;
@@ -87,36 +93,42 @@ static void power_off(void) { assert(powered_off); longjmp(stopped, 1); }
 #define SYSFONT_HEIGHT 8
 struct font { int unused; };
 static char screen[1024];
-static int drawn_x, bar = -1;
+static unsigned foreground;
+static bool new_text, bar, under_bar;
 static struct font *font_get(int number) { static struct font font; (void)number; return &font; }
 static const unsigned char *font_get_bits(struct font *font, unsigned short c)
 {
     static const unsigned char dot[SYSFONT_WIDTH] = {1};
     (void)font;
     size_t used = strlen(screen);
-    assert(used + 2 < sizeof screen);
+    assert(used + 4 < sizeof screen);
+    if (new_text) {
+        /* '>' on the bar, '~' gray, otherwise ' '. */
+        screen[used++] = '\n';
+        screen[used++] = under_bar ? '>' : foreground == 0x787878 ? '~' : ' ';
+        new_text = under_bar = false;
+    }
     screen[used] = c;
     return dot;
 }
-static void lcd_set_foreground(unsigned color) { (void)color; drawn_x = -1; }
-static void lcd_clear_display(void) { memset(screen, 0, sizeof screen); bar = -1; }
+static void lcd_set_foreground(unsigned color) { foreground = color; new_text = true; }
+static void lcd_clear_display(void) { memset(screen, 0, sizeof screen); bar = false; }
 static void lcd_update(void) {}
 static void reset_screen(void) { loading = 1; }
 static void lcd_fillrect(int x, int y, int width, int height)
 {
     assert(x >= 0 && y >= 0 && x + width <= LCD_WIDTH && y + height <= LCD_HEIGHT);
     if (width == LCD_WIDTH) {
-        assert(bar < 0);
-        bar = strlen(screen);
-    } else if (drawn_x < 0) {
-        /* A new text: end the one before. */
-        size_t used = strlen(screen);
-        screen[used] = screen[used - 1];
-        screen[used - 1] = '\n';
-        drawn_x = x;
+        assert(!bar);
+        bar = under_bar = true;
     }
 }
-static void menu_sleep(void) { assert(held > 0); held--; }
+static void menu_sleep(int ticks)
+{
+    current_tick += ticks;
+    assert(held > 0 && current_tick < 1000 * HZ);
+    released = !--held;
+}
 static void stop_sleep(const char *message) { error = message; longjmp(stopped, 1); }
 static void lcd_shutdown(void) {}
 static void disable_irq(void) {}
@@ -130,9 +142,30 @@ static int host_open(const char *p, int flags) { return open(p + 1, flags); }
 struct storage_info { unsigned int sector_size; uint64_t num_sectors; };
 static FILE *disk;
 static unsigned sector_size;
+/* The part of SysCfg that names the hardware version. */
+#define SYSCFG_MAX_ENTRIES 9
+#define SYSCFG_TAG_HWVR 0x48775672
+struct SysCfg {
+    struct { uint32_t num_entries; } header;
+    struct { uint32_t tag; uint8_t data[16]; } entries[SYSCFG_MAX_ENTRIES];
+};
+static uint64_t fat_sectors;
+static uint32_t hardware;
+static int syscfg_read(struct SysCfg *syscfg)
+{
+    memset(syscfg, 0, sizeof *syscfg);
+    syscfg->header.num_entries = 2;
+    syscfg->entries[1].tag = hardware ? SYSCFG_TAG_HWVR : 0;
+    memcpy(syscfg->entries[1].data + 4, &hardware, 4);
+    return hardware == 1 ? -1 : 0;
+}
 static void storage_get_info(int drive, struct storage_info *info)
 {
     (void)drive;
+    if (!disk) {
+        info->num_sectors = fat_sectors;
+        return;
+    }
     fseeko(disk, 0, SEEK_END);
     info->sector_size = sector_size;
     info->num_sectors = ftello(disk) / sector_size;
@@ -154,9 +187,10 @@ static int check(const char *result, const char *expected)
     return 1;
 }
 
-/* argv: expected result, options, then "fat" or an image path and its sector size.
- * Options: 'M' asks for the menu, 'A' refuses Apple's firmware this disk and 'P'
- * connects power; the menu's keys follow a ':'. Prints the menu's last screen.
+/* argv: expected result, options, then "fat", its sectors and the hardware version
+ * (0 for none, 1 for no SysCfg), or an image path and its sector size. Options: 'M'
+ * holds Center, 'N' Menu, 'H' never lets go of the button and 'P' connects power;
+ * the menu's keys follow a ':'. Prints the menu's last screen.
  * Results: "ok", "apple", "rockbox" (also without a volume), "off" or the stop
  * message. */
 int main(int argc, char **argv)
@@ -166,20 +200,31 @@ int main(int argc, char **argv)
     assert(keys++);
     size_t options = keys - argv[2];
     external_power = memchr(argv[2], 'P', options) != NULL;
+    if (memchr(argv[2], 'H', options))
+        held = 1 << 20;
+    int button = memchr(argv[2], 'M', options)   ? BUTTON_SELECT
+                 : memchr(argv[2], 'N', options) ? BUTTON_MENU
+                                                 : BUTTON_NONE;
     bool hfs = strcmp(argv[3], "fat");
+    if (!hfs) {
+        assert(argc == 6);
+        fat_sectors = strtoull(argv[4], NULL, 0);
+        hardware = strtoul(argv[5], NULL, 0);
+    }
     if (hfs) {
         assert(argc == 5 && (disk = fopen(argv[3], "rb")));
         sector_size = atoi(argv[4]);
     }
     if (!setjmp(stopped)) {
-        bool apple = cfw_run_file(hfs, memchr(argv[2], 'M', options),
-                                  !memchr(argv[2], 'A', options));
+        bool apple = cfw_run_file(hfs, button);
+        assert(!*screen || (loading && foreground == LCD_WHITE));
         return check(apple ? "apple" : "rockbox", argv[1]);
     }
     if (powered_off)
         return check("off", argv[1]);
     if (!handed_off)
         return check(error, argv[1]);
+    assert(!*screen || (loading && foreground == LCD_WHITE));
     FILE *f = fopen("expected", "rb");
     assert(f);
     static unsigned char want[CFW_STAGE_END];
@@ -224,7 +269,7 @@ def build(root):
     code.write_text(
         "\n".join(
             [SHIM, hfs_header, reader, menu_header]
-            + ["#define sleep(t) menu_sleep()", menu, "#undef sleep"]
+            + ["#define sleep(t) menu_sleep(t)", menu, "#undef sleep"]
             + ["#define sleep(t) stop_sleep(message)", boot_source(), MAIN]
         )
     )
@@ -359,8 +404,10 @@ def classic_disk(volume, firmware_type=0):
 
 
 class BootFilesTests(unittest.TestCase):
-    def run_boot(self, binary, root, expected, *disk, options=":"):
+    def run_boot(self, binary, root, expected, *disk, options=":", size=0, hardware=0):
         """Returns the texts on the menu's last screen; none when it did not show."""
+        if disk == ("fat",):
+            disk = ("fat", size, hardware)
         result = subprocess.run(
             [str(binary), expected, options, *map(str, disk)],
             cwd=root,
@@ -418,7 +465,7 @@ class BootFilesTests(unittest.TestCase):
                     self.expect(root, firmware, loader)
                     screen = self.run_boot(binary, root, expected, "fat")
                     self.assertEqual(
-                        "RepriseOS files are missing" in screen, bool(screen)
+                        " RepriseOS files are missing" in screen, bool(screen)
                     )
                     self.assertEqual(bool(screen), expected == "off")
 
@@ -443,19 +490,22 @@ class BootFilesTests(unittest.TestCase):
             (everything, "M:cm", "off"),
             # Systems that cannot be started are passed over.
             (reprise, "M:+++C", "apple"),
-            (everything, "MA:++++++C", "rockbox"),
             ((rockbox,), "M:C", "rockbox"),
             ((rockbox,), ":C", "rockbox"),
             (("rockbox.ipod",), ":C", "rockbox"),
             ((reprise[0], rockbox), ":C", "rockbox"),
             ((reprise[1], rockbox), ":+++C", "apple"),
             ((), ":C", "apple"),
-            ((), "A:C+++C", "off"),
             # A minute without input switches off, but not on external power.
             (everything, "M:w+w+w+wC", "rockbox"),
             (everything, "M:ww" + "C", "off"),
             (everything, "MP:wwwC", "ok"),
             (everything, "MP:wwuwwC", "off"),
+            # A button that stays down does not keep it on.
+            (everything, "MH:", "off"),
+            (everything, "M:rrrrC", "off"),
+            # Only Center asks for the menu.
+            (everything, "N:C", "ok"),
         ]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -490,8 +540,8 @@ class BootFilesTests(unittest.TestCase):
                     screen = self.run_boot(binary, root, "off", "fat", options="M:")
                     self.assertEqual(
                         screen,
-                        ["Start", "RepriseOS", label, "Not installed", "Apple OS"]
-                        + ["Wheel: choose    Center: start"],
+                        [" Start", ">RepriseOS", f"~{label}", "~Not installed"]
+                        + [" Apple OS", " Wheel: choose    Center: start"],
                     )
 
     @unittest.skipUnless(
@@ -568,4 +618,53 @@ class BootFilesTests(unittest.TestCase):
                     screen = self.run_boot(
                         binary, root, expected, root / "disk.img", 4096, options=options
                     )
-                    self.assertEqual("Needs a FAT32 disk" in screen, bool(screen))
+                    self.assertEqual("~Needs a FAT32 disk" in screen, bool(screen))
+
+    def test_menu_marks_the_row_chosen(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = build(root)
+            self.install(
+                root,
+                "Reprise/Firmware/reprise.bin",
+                "Reprise/Firmware/loader.bin",
+                ".rockbox/rockbox.ipod",
+            )
+            rows = ["RepriseOS", "Rockbox", "Apple OS"]
+            for chosen, keys in enumerate(["", "+++", "++++++"]):
+                with self.subTest(chosen=chosen):
+                    screen = self.run_boot(
+                        binary, root, "off", "fat", options="M:" + keys
+                    )
+                    self.assertEqual(
+                        screen[1:-1],
+                        [(">" if i == chosen else " ") + r for i, r in enumerate(rows)],
+                    )
+
+    def test_apple_needs_lba48_on_a_large_disk(self):
+        large = 1 << 28
+        cases = [
+            (large - 1, 0x130100, "apple"),
+            (large - 1, 1, "apple"),
+            (large, 0x130200, "apple"),
+            (large, 0x1301FF, "off"),
+            (large, 0, "off"),
+            (large, 1, "off"),
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = build(root)
+            self.install(root)
+            for size, hardware, expected in cases:
+                with self.subTest(size=size, hardware=hardware):
+                    screen = self.run_boot(
+                        binary,
+                        root,
+                        expected,
+                        "fat",
+                        options=":C",
+                        size=size,
+                        hardware=hardware,
+                    )
+                    refused = "~Does not support a disk this large" in screen
+                    self.assertEqual(refused, expected == "off")

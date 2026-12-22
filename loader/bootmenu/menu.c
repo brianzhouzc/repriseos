@@ -83,25 +83,36 @@ static void draw(const struct boot_entry *entries, int count, const char *notice
     lcd_update();
 }
 
+/* Switch off at the deadline. Input and external power put it a minute away. */
+static void check_idle(long *deadline, bool input)
+{
+    if (input || power_input_status() != POWER_INPUT_NONE)
+        *deadline = current_tick + IDLE_TICKS;
+    else if (TIME_AFTER(current_tick, *deadline)) {
+        ata_sleepnow();
+        power_off();
+    }
+}
+
 int boot_menu_run(const struct boot_entry *entries, int count, const char *notice)
 {
     int selected = boot_menu_move(entries, count, -1, 1), turned = 0;
     draw(entries, count, notice, selected);
 
     /* The press that opened the menu does not choose. */
-    while (button_status() != BUTTON_NONE)
+    long deadline = current_tick + IDLE_TICKS;
+    while (button_status() != BUTTON_NONE) {
+        check_idle(&deadline, false);
         sleep(HZ / 50);
+    }
     button_clear_queue();
 
-    long deadline = current_tick + IDLE_TICKS;
     while (1) {
         int button = button_get_w_tmo(HZ);
-        if (button != BUTTON_NONE || power_input_status() != POWER_INPUT_NONE)
-            deadline = current_tick + IDLE_TICKS;
-        else if (TIME_AFTER(current_tick, deadline)) {
-            ata_sleepnow();
-            power_off();
-        }
+        /* A button that stays down, in a pocket for example, is no input. */
+        bool wheel = button & (BUTTON_SCROLL_FWD | BUTTON_SCROLL_BACK);
+        check_idle(&deadline,
+                   button != BUTTON_NONE && (wheel || !(button & BUTTON_REPEAT)));
 
         int step = 0;
         switch (button & ~BUTTON_REPEAT) {

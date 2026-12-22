@@ -5,7 +5,8 @@
     "patches": [
       "patches/rockbox/0001-cfw-file-boot.patch",
       "patches/rockbox/0002-nested-fat32.patch",
-      "patches/rockbox/0003-classic-dualboot-arrays.patch"
+      "patches/rockbox/0003-classic-dualboot-arrays.patch",
+      "patches/rockbox/0004-ata-sleep-powered-down.patch"
     ]
   }
 }
