@@ -497,15 +497,18 @@ class BootFilesTests(unittest.TestCase):
             ((reprise[1], rockbox), ":+++C", "apple"),
             ((), ":C", "apple"),
             # A minute without input switches off, but not on external power.
+            (everything, "M:wwC", "off"),
             (everything, "M:w+w+w+wC", "rockbox"),
-            (everything, "M:ww" + "C", "off"),
+            # The wheel's repeats and a press are input too.
+            (everything, "M:w>w>wC", "ok"),
+            (everything, "M:wcwC", "ok"),
             (everything, "MP:wwwC", "ok"),
             (everything, "MP:wwuwwC", "off"),
             # A button that stays down does not keep it on.
             (everything, "MH:", "off"),
             (everything, "M:rrrrC", "off"),
-            # Only Center asks for the menu.
-            (everything, "N:C", "ok"),
+            # Only Center asks for the menu; one that opened here would switch off.
+            (everything, "N:", "ok"),
         ]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
