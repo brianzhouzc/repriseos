@@ -7,15 +7,37 @@ Buttons held at startup select the system:
 | No buttons | RepriseOS |
 | Menu or Hold switch | Original Apple OS |
 | Play/Pause | Rockbox |
+| Center | The boot menu |
 | Previous | RepriseOS without extensions |
 
-The patched Rockbox bootloader reads the first three; RepriseOS reads Previous
+The patched Rockbox bootloader reads all but the last; RepriseOS reads Previous
 once it has started.
+
+## Boot menu
+
+To open it, restart with Menu and Center, let go when the screen goes black, and
+hold Center until the menu shows. It also opens on its own when
+`/Reprise/Firmware/reprise.bin` or `loader.bin` is missing. Turn the wheel to
+choose RepriseOS, Rockbox or Apple's firmware, and press Center to start it. After a
+minute without input on battery power the iPod switches off.
+
+An entry that cannot be started is gray and says why:
+
+- RepriseOS without its two files.
+- Rockbox without `/.rockbox/rockbox.ipod` or `/rockbox.ipod`, and on HFS+ disks.
+- Apple's firmware on a disk of 128 GiB or more, on an iPod whose NOR firmware has
+  no 48-bit addressing and would damage the disk. Holding Menu at startup skips
+  this check.
+
+Builds of Rockbox share the `/.rockbox` folder, so the menu lists one. Its name is
+the first line of `/Reprise/Firmware/rockbox.txt`, up to 22 ASCII characters, or
+"Rockbox" without that file.
 
 ## After a crash
 
 RepriseOS shows "We ran into an error" and the path of a crash report. Press
-Center to restart. The report is saved to `/Reprise/Crashes/<report-id>.txt` at
+Center briefly to restart; holding it opens the boot menu, where starting RepriseOS
+also saves the report. The report is saved to `/Reprise/Crashes/<report-id>.txt` at
 the next start and holds the saved registers and a short piece of the stack.
 Attach it when you open an issue. Holding Menu and Center, or a flat battery
 before the next start, loses the report. A crash early in startup shows the
@@ -41,6 +63,10 @@ sequenceDiagram
     participant OS as OSOS + CFW payload
 
     Note over User,RB: Power-on/reset reaches the installed bootloader
+    opt Center, or RepriseOS files missing
+        RB->>User: Show the boot menu
+        User->>RB: Choose a system
+    end
     alt Menu/Hold switch
         RB->>Apple: Enter original Apple boot path
         Note over Apple,OS: Boot original Apple OS

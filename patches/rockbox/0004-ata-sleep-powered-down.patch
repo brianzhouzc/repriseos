@@ -1,0 +1,18 @@
+diff --git a/firmware/target/arm/s5l8702/ipod6g/storage_ata-6g.c b/firmware/target/arm/s5l8702/ipod6g/storage_ata-6g.c
+index 4de60e2fea..4f25151542 100644
+--- a/firmware/target/arm/s5l8702/ipod6g/storage_ata-6g.c
++++ b/firmware/target/arm/s5l8702/ipod6g/storage_ata-6g.c
+@@ -1101,6 +1101,13 @@ void ata_sleepnow(void)
+ {
+     mutex_lock(&ata_mutex);
+ 
++    /* The storage thread may have powered the disk down; its registers then
++       never become ready. */
++    if (!ata_powered) {
++        mutex_unlock(&ata_mutex);
++        return;
++    }
++
+     ata_flush_cache();
+ 
+     if (ceata || ata_disk_can_sleep()) {
