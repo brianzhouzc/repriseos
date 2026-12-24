@@ -55,3 +55,12 @@ class PayloadTests(unittest.TestCase):
                         check=True,
                     )
                     subprocess.run([str(executable)], check=True)
+
+    def test_row_types_registered_with_the_ui(self):
+        # No fixture compiles menus.c. Without this call the row types 32 and
+        # 33 have no templates, and the rows that use them draw blank.
+        source = (
+            Path(__file__).resolve().parents[2] / "payload/rvx/menus.c"
+        ).read_text()
+        body = source.split("\nvoid cfw_rvx_register_ui(void *bank)\n{\n")[1]
+        self.assertIn("\n    rvx_rows_register();\n", body.split("\n}\n")[0])

@@ -115,27 +115,12 @@ static uint32_t rebind_views(struct core_writer *w, const void *vcvs,
             break;
         if (!kept(&view, extra, swapped))
             continue;
-        /* The private list's view in place of the stock list view. */
-        int renamed = c->list && view.kind == RES_SettingsList_View;
-        uint32_t begin = core_write_block_begin(w, renamed ? c->list->view : view.kind);
-        changed |= renamed;
+        uint32_t begin = core_write_block_begin(w, view.kind);
         if (view.kind == ViewBinding_ItemTable) {
-            /* Its first word names the view the table binds to. */
-            int list = c->list && view.bytes >= 8 &&
-                       core_word_at(view.data, 0) == RES_SettingsList_View;
-            uint32_t words[4], pairs = 0;
-            if (c->items && view.bytes >= 8) {
-                words[0] = ItemTableBinding_item_table;
-                words[1] = c->items;
-                pairs++;
-            }
-            if (list) {
-                words[2 * pairs] = 0;
-                words[2 * pairs + 1] = c->list->view;
-                pairs++;
-            }
-            core_write_copy(w, view.data, view.bytes, words, pairs);
-            changed |= c->items != 0 || list;
+            uint32_t words[2] = {ItemTableBinding_item_table, c->items};
+            core_write_copy(w, view.data, view.bytes, words,
+                            c->items && view.bytes >= 8);
+            changed |= c->items != 0;
             core_write_block_end(w, begin);
             continue;
         }
@@ -259,15 +244,6 @@ int core_clone_layout(const struct layout_clone *c, uint32_t *next, uint8_t *scr
                  offset <= SsinInstance_layout_events_id; offset += 4)
                 if (c->from && core_word_at(words, offset) == c->from)
                     put_word(words + offset, c->to);
-            if (c->list && template == RES_SettingsList_Template) {
-                uint32_t vlyt = core_word_at(words, SsinInstance_layout_events_id);
-                uint32_t copy = vlyt ? core_lists_private_layout(vlyt) : 0;
-                if (vlyt && !copy)
-                    return 0;
-                put_word(words + SsinInstance_template, c->list->template);
-                if (vlyt)
-                    put_word(words + SsinInstance_layout_events_id, copy);
-            }
             if (c->bindings && template == c->from)
                 put_word(words + SsinInstance_layout_events_id, c->bindings);
         }
@@ -478,8 +454,7 @@ int core_clone_text(struct core_screen *s)
                              RES_Settings_Legal_Template,
                              template,
                              NULL,
-                             0,
-                             NULL};
+                             0};
     int built =
         core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) && next <= rows;
     if (built) {
@@ -575,8 +550,7 @@ static int clone_brightness(struct core_screen *s, uint32_t template,
                              RES_Settings_Brightness_Template,
                              template,
                              views,
-                             0,
-                             NULL};
+                             0};
     int built = core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) &&
                 next <= CORE_SCREEN_ROWS(s);
     int reveals = s->declaration->transition == RV_TRANSITION_REVEAL;
@@ -705,8 +679,7 @@ int core_clone_dialog(struct core_screen *s)
                              RES_SettingsMenus_DialogNotice_Template,
                              RES_SettingsMenus_DialogNotice_Template,
                              NULL,
-                             layout,
-                             NULL};
+                             layout};
     int built = core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) &&
                 next <= layout;
     const void *events =
@@ -795,8 +768,7 @@ static int progress_layout(struct core_screen *s, const void *vlyt, uint32_t lay
                              RES_DiskMode_View,
                              RES_DiskMode_View,
                              NULL,
-                             views,
-                             NULL};
+                             views};
     return core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) &&
            next <= views;
 }
@@ -872,8 +844,7 @@ int core_clone_stock(struct core_screen *s)
                              0,
                              0,
                              NULL,
-                             0,
-                             NULL};
+                             0};
     int built = core_clone_layout(&c, &next, scratch, CORE_CLONE_SCRATCH_BYTES) &&
                 next <= CORE_SCREEN_ROWS(s);
     if (built) {

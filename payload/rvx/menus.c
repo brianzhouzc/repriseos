@@ -819,6 +819,7 @@ void cfw_rvx_register_ui(void *bank)
     rvx_bank = bank;
     rvx_register_controller();
     core_templates_register();
+    rvx_rows_register();
     rvx_reload_register();
 }
 

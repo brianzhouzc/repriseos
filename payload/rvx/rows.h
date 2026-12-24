@@ -8,6 +8,16 @@
 struct rows;
 struct core_screen;
 
+/* Adds the row types 32 and 33 (menu_rows.c) to Apple's list. Apple builds a
+ * list's row templates when it builds the list's template, for the types in
+ * the EEEE stored under its list view's id, or for its default types when
+ * there is none, as for this list. Called when the UI's resources are
+ * registered, before Apple builds its templates. Lists with row flags then show
+ * through the same template as every other list: Apple slides a list alone
+ * only between layouts that share its template, and the whole screen between
+ * others (iPodBT #274). */
+void rvx_rows_register(void);
+
 /* Asks list frame `f`'s `available` (a list's) and the flags of its visible
  * rows again, with `ctx` as the context the callbacks get (the flags' row set
  * per row); no flags for a screen without them. Nothing for a frame under
