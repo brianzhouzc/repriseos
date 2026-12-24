@@ -37,7 +37,7 @@ enum {
     OWN = 0x80,   /* a row of the screen's own list, not a guest's or Apple's */
     COMPACT = 32, /* the row types menu_rows.c registers */
     SUBTITLE_ROW = 33,
-    STOCK_ROW_TYPES = 24,        /* Apple's default row types, 1 to 24 */
+    STOCK_ROW_TYPES = 24,        /* Apple's default row types, 2 to 24 */
     ROW_TYPES_KIND = 0x45454545, /* EEEE, a list view's row types */
 };
 
@@ -58,8 +58,8 @@ static struct rows *registered;
 void rvx_rows_register(void)
 {
     /* A count, then a block (bytes, kind, data) per type. */
-    u32 types[1 + 3 * (STOCK_ROW_TYPES + 2)], count = 0;
-    for (u32 type = 1; type <= SUBTITLE_ROW; type++) {
+    u32 types[1 + 3 * (STOCK_ROW_TYPES + 1)], count = 0;
+    for (u32 type = 2; type <= SUBTITLE_ROW; type++) {
         if (type > STOCK_ROW_TYPES && type < COMPACT)
             continue;
         u32 *block = types + 1 + 3 * count++;

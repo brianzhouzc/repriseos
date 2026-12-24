@@ -868,11 +868,11 @@ static void test_types(void)
 {
     rvx_rows_register();
     assert(stored_type == 0x45454545 && stored_id == 0x0dad01b3);
-    assert(stored[0] == 26 && stored_bytes == 4 + 26 * 12);
-    for (u32 i = 0; i < 26; i++) {
+    assert(stored[0] == 25 && stored_bytes == 4 + 25 * 12);
+    for (u32 i = 0; i < 25; i++) {
         const u32 *block = stored + 1 + 3 * i;
         assert(block[0] == 4 && block[1] == 0x45454545);
-        assert(block[2] == (i < 24 ? i + 1 : i + 8));
+        assert(block[2] == (i < 23 ? i + 2 : i + 9));
     }
 }
 
