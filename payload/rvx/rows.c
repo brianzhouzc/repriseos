@@ -289,6 +289,21 @@ void rvx_rows_changed(const struct core_screen *s)
         }
 }
 
+int rvx_rows_open(struct frame *f)
+{
+    const struct screen *d = f->screen;
+    if ((d->kind != RV_SCREEN_KIND_CHOICE &&
+         (d->kind != RV_SCREEN_KIND_DYNAMIC_LIST || !d->dynamic.initial)) ||
+        f->selected >= rvx_row_count(f))
+        return 0;
+    /* The first visible row, the highlighted row's item (0 for none), the
+     * highlighted row, and what goes with the item (-1, Apple's default). */
+    NATIVE_CALL(UI_SetScreenState)
+    (NATIVE_CALL(UI_GetLayoutManager)(), core_lists_screen_id(f->native, f->split), 0, 0,
+     f->selected, UINT32_MAX);
+    return 1;
+}
+
 int rvx_rows_cover(struct frame *f)
 {
     int shared = 0;

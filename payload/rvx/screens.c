@@ -322,6 +322,7 @@ static int present(struct frame *f, void *parent)
         rvx_native_refresh(f);
     if (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST && f->screen->dynamic.initial)
         f->selected = f->screen->dynamic.initial(&f->ctx);
+    int opens_on_row = rvx_rows_open(f);
     osos_controller_push(parent, c);
     if (lookup(c) != f || f->leaving)
         return OK;
@@ -331,10 +332,7 @@ static int present(struct frame *f, void *parent)
     int again = core_lists_kind(f->screen->kind) && rvx_rows_cover(f);
     if (again)
         rvx_native_refresh(f);
-    if ((f->screen->kind == RV_SCREEN_KIND_CHOICE ||
-         (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST &&
-          f->screen->dynamic.initial)) &&
-        f->selected < rvx_row_count(f))
+    if (opens_on_row)
         osos_ui_list_select(f->selected);
     else if (again)
         osos_ui_list_select(rvx_rows_usable(f, 0));

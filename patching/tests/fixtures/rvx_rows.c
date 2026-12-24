@@ -4,8 +4,8 @@
  * 128-row limit and the Select guard, the frame the flags and a list's
  * `available` follow when one screen is open twice, a page that shows again
  * after a refresh between the pop and its show, a push that fails, and a
- * hosted row shown or hidden, with the highlight on the row it was on, and
- * the row types Apple's list gets, against stubs of the runtime's lists. */
+ * hosted row shown or hidden, with the highlight on the row it was on, the
+ * row types Apple's list gets, and the row a screen opens on, against stubs of the runtime's lists. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -28,6 +28,28 @@ static void store(void *bank, uint32_t type, uint32_t id, const void *data,
 }
 #undef OSOS_RESOURCE_SET
 #define OSOS_RESOURCE_SET ((uintptr_t)store)
+#include "../../../rvx-sdk/osos-2.0.5.h"
+/* Where Apple keeps the state a screen comes in with. */
+static uint32_t state_screen, state[4], states;
+static int layout_manager;
+
+static void *get_layout_manager(void) { return &layout_manager; }
+
+static void set_screen_state(void *manager, uint32_t screen, uint32_t first,
+                             uint32_t item, uint32_t row, uint32_t offset)
+{
+    assert(manager == &layout_manager);
+    state_screen = screen;
+    state[0] = first;
+    state[1] = item;
+    state[2] = row;
+    state[3] = offset;
+    states++;
+}
+#undef ADDR_UI_GetLayoutManager
+#define ADDR_UI_GetLayoutManager ((uintptr_t)get_layout_manager)
+#undef ADDR_UI_SetScreenState
+#define ADDR_UI_SetScreenState ((uintptr_t)set_screen_state)
 #include "../../../payload/rvx/rows.c"
 #undef _Static_assert
 
@@ -91,6 +113,12 @@ uint32_t core_lists_row_type(const struct core_screen *s, const struct screen *d
     (void)s;
     (void)d;
     return types[i];
+}
+
+/* A half-screen list opens under an id of its own (native_lists.c). */
+uint32_t core_lists_screen_id(const struct core_screen *s, int split)
+{
+    return split ? s->id + 0x40 : s->id;
 }
 
 int core_lists_styled(const struct core_screen *s)
@@ -864,6 +892,40 @@ static void test_dynamic(Pkg *p)
 }
 
 /* Apple's own list view gets every default type and the two of the flags. */
+static u32 initial(const struct context *ctx)
+{
+    (void)ctx;
+    return 0;
+}
+
+/* The row a screen opens on is Apple's state for it before the push, under the
+ * id the screen opens with: its half-screen layout has another. */
+static void test_open(Pkg *p)
+{
+    static struct named_screen named = {.s = {.id = 0x71000400}};
+    struct screen d = {.id = "open", .kind = RV_SCREEN_KIND_DYNAMIC_LIST};
+    struct frame f = {
+        .ctx = {.self = p}, .screen = &d, .native = &named.s, .selected = 3};
+    dynamic_rows = 4;
+    states = 0;
+    assert(!rvx_rows_open(&f) && !states); /* names no row: Apple's own stays */
+    d.dynamic.initial = initial;
+    assert(rvx_rows_open(&f) && states == 1 && state_screen == 0x71000400);
+    assert(!state[0] && !state[1] && state[2] == 3 && state[3] == UINT32_MAX);
+    f.split = 1;
+    f.selected = 0;
+    assert(rvx_rows_open(&f) && states == 2 && state_screen == 0x71000440);
+    assert(!state[2]);
+    f.selected = 4; /* past the rows */
+    assert(!rvx_rows_open(&f) && states == 2);
+    d = (struct screen){.id = "open", .kind = RV_SCREEN_KIND_CHOICE};
+    f.selected = 2;
+    assert(rvx_rows_open(&f) && states == 3 && state[2] == 2);
+    d.kind = RV_SCREEN_KIND_LIST;
+    f.selected = 0;
+    assert(!rvx_rows_open(&f) && states == 3);
+}
+
 static void test_types(void)
 {
     rvx_rows_register();
@@ -891,5 +953,6 @@ int main(void)
     test_hosted(p);
     test_moved(p);
     test_dynamic(p);
+    test_open(p);
     return 0;
 }
