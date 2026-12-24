@@ -4,10 +4,12 @@
  * 128-row limit and the Select guard, the frame the flags and a list's
  * `available` follow when one screen is open twice, a page that shows again
  * after a refresh between the pop and its show, a push that fails, and a
- * hosted row shown or hidden, with the highlight on the row it was on, and
- * the row types Apple's list gets, against stubs of the runtime's lists. */
+ * hosted row shown or hidden, with the highlight on the row it was on, the
+ * row types Apple's list gets, and the row a screen opens on as it is pushed,
+ * against stubs of the runtime's lists. */
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 /* The runtime's layout assertions assume 32-bit pointers; this runs on the host. */
@@ -28,6 +30,52 @@ static void store(void *bank, uint32_t type, uint32_t id, const void *data,
 }
 #undef OSOS_RESOURCE_SET
 #define OSOS_RESOURCE_SET ((uintptr_t)store)
+#include "../../../rvx-sdk/osos-2.0.5.h"
+#include "osos.h"
+/* What a push does, in order: Initial, State, Push, Refresh, sElect. */
+static char steps[16];
+
+static void step(char what)
+{
+    size_t n = strlen(steps);
+    assert(n + 1 < sizeof steps);
+    steps[n] = what;
+    steps[n + 1] = 0;
+}
+
+/* The row last selected in Apple's list. */
+static uint32_t selected_row;
+
+static void select_in_list(uint32_t row)
+{
+    step('E');
+    selected_row = row;
+}
+#define osos_ui_list_select select_in_list
+/* Where Apple keeps the state a screen comes in with. */
+static uint32_t state_screen, state[4];
+static int layout_manager;
+
+static void *get_layout_manager(void)
+{
+    return &layout_manager;
+}
+
+static void set_screen_state(void *manager, uint32_t screen, uint32_t first,
+                             uint32_t item, uint32_t row, uint32_t offset)
+{
+    assert(manager == &layout_manager);
+    state_screen = screen;
+    state[0] = first;
+    state[1] = item;
+    state[2] = row;
+    state[3] = offset;
+    step('S');
+}
+#undef ADDR_UI_GetLayoutManager
+#define ADDR_UI_GetLayoutManager ((uintptr_t)get_layout_manager)
+#undef ADDR_UI_SetScreenState
+#define ADDR_UI_SetScreenState ((uintptr_t)set_screen_state)
 #include "../../../payload/rvx/rows.c"
 #undef _Static_assert
 
@@ -59,6 +107,7 @@ static int styled = 1;
 /* A list's own visible rows, without the guests (native_screens.c). */
 u32 rvx_row_count(struct frame *f)
 {
+    assert(f->screen->kind != RV_SCREEN_KIND_CANVAS);
     return f->screen->kind == RV_SCREEN_KIND_LIST ? shown - rvx_guest_count(f->native)
                                                   : dynamic_rows;
 }
@@ -91,6 +140,12 @@ uint32_t core_lists_row_type(const struct core_screen *s, const struct screen *d
     (void)s;
     (void)d;
     return types[i];
+}
+
+/* A half-screen list opens under an id of its own (native_lists.c). */
+uint32_t core_lists_screen_id(const struct core_screen *s, int split)
+{
+    return split ? s->id + 0x40 : s->id;
 }
 
 int core_lists_styled(const struct core_screen *s)
@@ -863,6 +918,104 @@ static void test_dynamic(Pkg *p)
            RV_NOT_FOUND);
 }
 
+static u32 initial(const struct context *ctx)
+{
+    step('I');
+    return (u32)(uintptr_t)ctx->arg;
+}
+
+void rvx_native_refresh(struct frame *f)
+{
+    (void)f;
+    step('R');
+}
+
+/* Apple's push, of a frame that may close before it returns. */
+static struct frame *pushed;
+static void *pushed_over;
+static int closes;
+
+static void controller_push(void *parent, void *controller)
+{
+    assert(controller == pushed->ctx.controller);
+    pushed_over = parent;
+    step('P');
+    if (closes == 1)
+        pushed->leaving = 1;
+    else if (closes == 2)
+        rvx_top = pushed->parent;
+}
+
+/* Pushes `f` and checks what was done, in order. */
+static int push_steps(struct frame *f, const char *expected)
+{
+    static uintptr_t methods[0xd0 / 4 + 1];
+    static uintptr_t *parent = methods;
+    methods[0xd0 / 4] = (uintptr_t)controller_push;
+    steps[0] = 0;
+    pushed = f;
+    pushed_over = NULL;
+    f->parent = rvx_top;
+    rvx_top = f;
+    int there = rvx_rows_push(f, &parent);
+    assert(pushed_over == &parent);
+    if (strcmp(steps, expected)) {
+        fprintf(stderr, "push did %s, not %s\n", steps, expected);
+        abort();
+    }
+    rvx_top = f->parent;
+    return there;
+}
+
+/* The row a screen opens on is Apple's state for it before the push, under the
+ * id the screen opens with (its half-screen layout has another), and is
+ * selected after it. */
+static void test_push(Pkg *p)
+{
+    static struct named_screen named = {.s = {.id = 0x71000400}};
+    int controllers[2];
+    struct screen d = {.id = "open", .kind = RV_SCREEN_KIND_DYNAMIC_LIST};
+    struct frame f = {.ctx = {.self = p, .arg = (void *)3, .controller = controllers},
+                      .screen = &d,
+                      .native = &named.s};
+    struct frame under = {.ctx = {.self = p, .controller = controllers + 1},
+                          .screen = &d,
+                          .native = &named.s};
+    dynamic_rows = 4;
+    assert(push_steps(&f, "P")); /* names no row: Apple's own stays */
+    d.dynamic.initial = initial;
+    assert(push_steps(&f, "ISPE") && f.selected == 3 && selected_row == 3);
+    assert(state_screen == 0x71000400);
+    assert(!state[0] && !state[1] && state[2] == 3 && state[3] == UINT32_MAX);
+    f.split = 1;
+    f.ctx.arg = (void *)1;
+    assert(push_steps(&f, "ISPE") && state_screen == 0x71000440);
+    assert(state[2] == 1 && selected_row == 1);
+    f.ctx.arg = (void *)4; /* past the rows */
+    assert(push_steps(&f, "IP"));
+    /* Over another frame of its screen: Apple's list reads its rows again. */
+    f.ctx.arg = (void *)2;
+    rvx_top = &under;
+    assert(push_steps(&f, "ISPRE") && selected_row == 2 && under.covered);
+    d.dynamic.initial = NULL;
+    assert(push_steps(&f, "PRE") && !selected_row);
+    rvx_top = NULL;
+    d = (struct screen){.id = "open", .kind = RV_SCREEN_KIND_CHOICE};
+    f.selected = 2;
+    assert(push_steps(&f, "SPE") && state[2] == 2 && selected_row == 2);
+    /* Gone, or leaving, once the push returns: nothing more is done. */
+    closes = 1;
+    assert(!push_steps(&f, "SP"));
+    f.leaving = 0;
+    closes = 2;
+    assert(!push_steps(&f, "SP"));
+    closes = 0;
+    d.kind = RV_SCREEN_KIND_LIST;
+    assert(push_steps(&f, "P"));
+    d.kind = RV_SCREEN_KIND_CANVAS; /* has no rows to ask for */
+    assert(push_steps(&f, "P"));
+}
+
 /* Apple's own list view gets every default type and the two of the flags. */
 static void test_types(void)
 {
@@ -891,5 +1044,6 @@ int main(void)
     test_hosted(p);
     test_moved(p);
     test_dynamic(p);
+    test_push(p);
     return 0;
 }

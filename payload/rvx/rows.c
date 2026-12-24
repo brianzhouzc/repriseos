@@ -13,10 +13,11 @@
  * hides live in that table, so it is asked here too, at the same times, and
  * the table and the flags are both the top frame's. Apple's list keeps the
  * rows and the highlight it drew for one frame of the screen when another
- * shows: screens.c asks here when that happens (rvx_rows_cover,
- * rvx_rows_shown) and where the highlight goes (rvx_rows_usable). When a
- * hosted row comes or goes, Apple's list puts its highlight on its first row:
- * menus.c asks here where the row it was on went (rvx_rows_moved). */
+ * shows. screens.c pushes a frame through here (rvx_rows_push), which marks the
+ * frames it covers, and asks here when one shows again (rvx_rows_shown) and
+ * where its highlight goes (rvx_rows_usable). When a hosted row comes or goes,
+ * Apple's list puts its highlight on its first row: menus.c asks here where the
+ * row it was on went (rvx_rows_moved). */
 #include "screen.h"
 #include "native_ui.h"
 #include "cfw.h"
@@ -309,6 +310,51 @@ u32 rvx_rows_usable(struct frame *f, u32 row)
         if (!rvx_rows_inert(f, i))
             return i;
     return 0;
+}
+
+/* Leaves row `selected` as the state Apple keeps for `f`'s screen, when the
+ * screen is a choice screen or names the row it opens on: 1 then. 0 for any
+ * other screen, or a row the list does not have. */
+static int store_row(struct frame *f)
+{
+    const struct screen *d = f->screen;
+    if ((d->kind != RV_SCREEN_KIND_CHOICE &&
+         (d->kind != RV_SCREEN_KIND_DYNAMIC_LIST || !d->dynamic.initial)) ||
+        f->selected >= rvx_row_count(f))
+        return 0;
+    /* A half-screen list opens under an id of its own. The state: the first
+     * visible row, the highlighted row's item (0 for none), the highlighted
+     * row, and what goes with the item (-1, Apple's default). */
+    u32 screen = core_lists_screen_id(f->native, f->split);
+    NATIVE_CALL(UI_SetScreenState)
+    (NATIVE_CALL(UI_GetLayoutManager)(), screen, 0, 0, f->selected, UINT32_MAX);
+    return 1;
+}
+
+int rvx_rows_push(struct frame *f, void *parent)
+{
+    const struct screen *d = f->screen;
+    void *controller = f->ctx.controller;
+    if (d->kind == RV_SCREEN_KIND_DYNAMIC_LIST && d->dynamic.initial)
+        f->selected = d->dynamic.initial(&f->ctx);
+    int named = store_row(f);
+    osos_controller_push(parent, controller);
+    struct frame *open = rvx_top;
+    while (open && open->ctx.controller != controller)
+        open = open->parent;
+    if (open != f || f->leaving)
+        return 0;
+    /* Over another frame of its screen, the list keeps the rows and the
+     * highlight it drew for that one: it reads its rows again, and the
+     * highlight starts on its first usable row. */
+    int again = core_lists_kind(d->kind) && rvx_rows_cover(f);
+    if (again)
+        rvx_native_refresh(f);
+    if (named)
+        osos_ui_list_select(f->selected);
+    else if (again)
+        osos_ui_list_select(rvx_rows_usable(f, 0));
+    return 1;
 }
 
 /* Where visible row `row` of a list now of `rows` rows went once the hosted
