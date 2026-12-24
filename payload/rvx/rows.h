@@ -38,16 +38,18 @@ int rvx_rows_shown(struct frame *f);
  * `available` too when they were last asked for another frame. Nothing for
  * NULL or a screen no frame shows. */
 void rvx_rows_changed(const struct core_screen *s);
-/* Frame `f`, about to be pushed, opens on row `selected` when its screen is a
- * choice screen or names its first row (`.dynamic.initial`): returns 1, and
- * leaves that row as the state Apple keeps for the screen, as Apple does before
- * a push of its own. Apple's list comes in on that state, and a half-screen
- * list slides in as it was drawn then: without this it slid in on the row it
- * was left on, and the highlight jumped once it was there (iPodBT #278). Over
- * another frame of its screen Apple saves that one's row in the same state as
- * the push starts, so the caller still selects the row after the push. 0 for
- * any other screen, or a row the list does not have. */
-int rvx_rows_open(struct frame *f);
+/* Pushes frame `f`, whose controller is made, over controller `parent`, and
+ * puts its highlight on the row it opens on. 0 when `f` is gone or leaving once
+ * the push returns; nothing may read `f` then.
+ * A choice screen opens on `selected`, a dynamic list on the row its
+ * `.dynamic.initial` names. That row is stored before the push as the state
+ * Apple keeps for the screen, as Apple does before a push of its own: Apple's
+ * list comes in on that state, and a half-screen list slides in as it was drawn
+ * then. Without it the list slid in on the row it was left on, and the highlight
+ * jumped once it was there (iPodBT #278). The row is selected after the push as
+ * well: over another frame of its screen, Apple saves that one's row in the same
+ * state as the push starts. */
+int rvx_rows_push(struct frame *f, void *parent);
 /* List frame `f` was pushed: marks the other open frames of its screen,
  * whose rows and highlight Apple's list now draws for `f`, so that each draws
  * again when it next shows (rvx_rows_shown). Returns 1 when there was one.

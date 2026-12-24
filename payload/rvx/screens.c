@@ -320,22 +320,8 @@ static int present(struct frame *f, void *parent)
      * text page or a dialog read their strings again each time it opens. */
     if (f->screen->kind == RV_SCREEN_KIND_TEXT || dialog)
         rvx_native_refresh(f);
-    if (f->screen->kind == RV_SCREEN_KIND_DYNAMIC_LIST && f->screen->dynamic.initial)
-        f->selected = f->screen->dynamic.initial(&f->ctx);
-    int opens_on_row = rvx_rows_open(f);
-    osos_controller_push(parent, c);
-    if (lookup(c) != f || f->leaving)
+    if (!rvx_rows_push(f, parent))
         return OK;
-    /* Over another frame of its screen, the list keeps the rows and the
-     * highlight it drew for that one (rows.c): it reads its rows again, and
-     * the highlight starts on its first usable row. */
-    int again = core_lists_kind(f->screen->kind) && rvx_rows_cover(f);
-    if (again)
-        rvx_native_refresh(f);
-    if (opens_on_row)
-        osos_ui_list_select(f->selected);
-    else if (again)
-        osos_ui_list_select(rvx_rows_usable(f, 0));
     int track_push = f->push_wait & PUSH_OPENED;
     if (f->screen->opened)
         f->screen->opened(&f->ctx);
