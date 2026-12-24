@@ -4,19 +4,36 @@
  * 128-row limit and the Select guard, the frame the flags and a list's
  * `available` follow when one screen is open twice, a page that shows again
  * after a refresh between the pop and its show, a push that fails, and a
- * hosted row shown or hidden, with the highlight on the row it was on,
- * against stubs of the runtime's lists. */
+ * hosted row shown or hidden, with the highlight on the row it was on, and
+ * the row types Apple's list gets, against stubs of the runtime's lists. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 /* The runtime's layout assertions assume 32-bit pointers; this runs on the host. */
 #define _Static_assert(...)
+#include "../../../payload/native/bindings.h"
+/* Where Apple's resource bank would keep the row types. */
+static uint32_t stored[128], stored_type, stored_id, stored_bytes;
+
+static void store(void *bank, uint32_t type, uint32_t id, const void *data,
+                  uint32_t bytes)
+{
+    (void)bank;
+    assert(bytes <= sizeof stored);
+    stored_type = type;
+    stored_id = id;
+    stored_bytes = bytes;
+    memcpy(stored, data, bytes);
+}
+#undef OSOS_RESOURCE_SET
+#define OSOS_RESOURCE_SET ((uintptr_t)store)
 #include "../../../payload/rvx/rows.c"
 #undef _Static_assert
 
 u32 cfw_rvx_running;
 struct frame *rvx_top;
+void *rvx_bank;
 
 void *rvx_alloc(Pkg *p, u32 bytes)
 {
@@ -846,9 +863,23 @@ static void test_dynamic(Pkg *p)
            RV_NOT_FOUND);
 }
 
+/* Apple's own list view gets every default type and the two of the flags. */
+static void test_types(void)
+{
+    rvx_rows_register();
+    assert(stored_type == 0x45454545 && stored_id == 0x0dad01b3);
+    assert(stored[0] == 26 && stored_bytes == 4 + 26 * 12);
+    for (u32 i = 0; i < 26; i++) {
+        const u32 *block = stored + 1 + 3 * i;
+        assert(block[0] == 4 && block[1] == 0x45454545);
+        assert(block[2] == (i < 24 ? i + 1 : i + 8));
+    }
+}
+
 int main(void)
 {
     Pkg *p = package();
+    test_types();
     test_registration(p);
     test_list(p);
     test_refresh(p);

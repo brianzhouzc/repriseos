@@ -156,32 +156,8 @@ struct layout_clone {
     const struct view_sources *extra; /* sources for the views of template `to` */
     uint32_t
         bindings; /* VLyt the instance of template `from` gets, 0 to keep its own */
-    /* Row flags (rows.c): the list template's instance shows the private
-     * list (core_lists_private), 0 for the stock one. */
-    const struct core_private_list *list;
 };
 
-/* A list screen with row flags shows its rows through a copy of the stock
- * list template in which the list view alone has an id of its own, `view`.
- * Apple builds a list's row templates from the EEEE stored under its list
- * view's id, and the copy's EEEE adds the row types 32 and 33 (menu_rows.c)
- * to the stock default types: no stock list is touched. `layouts` maps stock
- * VLyt ids to copies keyed by `view`. */
-struct core_private_list {
-    uint32_t template, view;
-    struct {
-        uint32_t stock, copy;
-    } layouts[4];
-};
-/* The private list, built on first use; NULL when it cannot be. */
-const struct core_private_list *core_lists_private(void);
-/* The copy of stock VLyt `vlyt` for the private list, made on first use;
- * `vlyt` itself when it names no list view, 0 on failure. */
-uint32_t core_lists_private_layout(uint32_t vlyt);
-/* A copy of stock template `stock_template`, with a TMLT and built, whose
- * view `view` takes the id `renamed`, also where other views anchor on it;
- * every other view keeps its id. 0 on failure. */
-uint32_t core_templates_renamed(uint32_t stock_template, uint32_t view, uint32_t renamed);
 /* A bit of core_screen.built: the list's rows were written with row flags. */
 #define CORE_BUILT_STYLED 8u
 
@@ -344,7 +320,7 @@ int core_clone_find_event(const void *stream, const char *name, struct core_even
 int core_lists_row_shown(const struct core_screen *s, const struct screen *d,
                          uint32_t i);
 /* 1 when the list screen `s` has row flags (rows.c): its rows were written
- * with them and its layouts show the private list. */
+ * with them. */
 int core_lists_styled(const struct core_screen *s);
 /* The row type (MenuRow_style) declared row `i` of list `s`, declared by
  * `d`, has in the ITEM table; 0 before the list is built. */
