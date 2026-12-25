@@ -7,6 +7,13 @@
 PATCH_CALL(OSOS_DISK_MODE_RELOAD_CALL, OSOS_MEDIA_DATABASE_RELOAD,
            cfw_disk_mode_reload);
 
+/* Disk mode unloads the artwork, and its screen stops the artwork each time it is
+ * shown. On Hold, or waking with the screen just off, the power controller loses the
+ * disk mode event and can still put Charging over that screen. The eject takes
+ * Charging away, and Apple's stop aborts. Return through the lock's release instead,
+ * as it does when the artwork is already stopped. */
+PATCH_WORD(OSOS_ARTWORK_STOP_UNLOADED, 0x0bf9e62b, 0x0a000001); /* beq release */
+
 PATCH_CALL(OSOS_RESOLVE_CHILD_CALL, OSOS_FAT_LOOKUP_CHILD, cfw_reprise_lookup);
 PATCH_CALL(OSOS_FAT_UNMOUNT_INVALIDATE_CALL, OSOS_FAT_INVALIDATE_VOLUME,
            cfw_reprise_invalidate_volume);
