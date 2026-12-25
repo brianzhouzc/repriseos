@@ -8,6 +8,8 @@
 #define OSOS_RESOURCE_BLOCK_APPEND_CALL 0x0817a88c
 
 #define OSOS_DISK_MODE_RELOAD_CALL 0x081aec20
+/* MediaArtworkProvider_Stop's abort when the artwork is already unloaded. */
+#define OSOS_ARTWORK_STOP_UNLOADED 0x081ac7b8
 #define OSOS_SYSINFO_XML_CAPACITY 0x08147a04
 #define OSOS_PREFERENCES_LOAD_CALL 0x08058808
 /* Preferences call inside MediaDatabase_FlushPersistentState. */
